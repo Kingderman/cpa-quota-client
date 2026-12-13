@@ -41,6 +41,7 @@ type desktop struct {
 	page, returnPage  page
 	reading           panelReading
 	catalog           catalog
+	showRMB           bool // 价目表的本次运行显示偏好，不改变原始报价。
 	provider          quotaclient.PriceProvider
 	hint              string
 
@@ -350,6 +351,9 @@ func (a *desktop) command(id, code int) {
 		a.changePage(page(id-idHome), "")
 	case idQuery, idSync:
 		a.fetch()
+	case idPriceCurrency:
+		a.showRMB = !a.showRMB
+		a.refresh()
 	case idFloat:
 		a.setFloatVisible(!a.floatVisible())
 	case idPrev:

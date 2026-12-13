@@ -14,15 +14,19 @@ var priceCells = [...]rect{
 func (c *canvas) drawPrices() {
 	cat := c.catalog
 	if p, ok := cat.selectedPrice(); ok {
-		c.text(rect{149, 84, 218, 39}, "价格详情", -19, ink, left)
-		c.text(rect{321, 87, 291, 34}, p.Currency+"  /  每百万 Token", 14, subtle, right)
+		c.text(rect{149, 84, 161, 39}, "价格详情", -19, ink, left)
+		c.text(rect{445, 87, 167, 34}, displayPriceCurrency(p, c.showRMB)+"  /  每百万 Token", 14, subtle, right)
 		return
 	}
-	c.text(rect{26, 84, 357, 33}, "模型价目表", -20, ink, left)
-	c.text(rect{26, 116, 385, 25}, "每百万 Token 单价，分段计价按各段长度加权。", 13, subtle, left)
+	c.text(rect{26, 84, 287, 33}, "模型价目表", -20, ink, left)
+	note := "每百万 Token 单价，分段按长度加权。"
+	if c.showRMB {
+		note = "每百万 Token 单价 · * 1 USD = 7 CNY"
+	}
+	c.text(rect{26, 116, 289, 25}, note, 13, subtle, left)
 	if c.shown(idFilter) {
-		c.field(idFilter, rect{417, 96, 257, 38})
-		c.icon("search", 436, 115, subtle)
+		c.field(idFilter, rect{450, 96, 224, 38})
+		c.icon("search", 469, 115, subtle)
 	}
 	c.card(rect{26, 157, 792, 373})
 	for i, b := range priceCells {
@@ -95,8 +99,8 @@ func (c *canvas) drawPriceRow(row int, b rect, hot bool) {
 	}
 	r = priceCells[2]
 	c.box(rect{r.x + 5, b.y + 11, r.w - 10, 24}, 7, pale)
-	c.number(rect{r.x, b.y, r.w, b.h}, p.Currency, -13, body, center)
-	for i, item := range priceItems(p) {
+	c.number(rect{r.x, b.y, r.w, b.h}, displayPriceCurrency(p, c.showRMB), -13, body, center)
+	for i, item := range priceItems(p, c.showRMB) {
 		r := priceCells[i+3]
 		r.y, r.h = b.y, b.h
 		size := 15
@@ -158,7 +162,7 @@ func (c *canvas) drawPriceInfo() {
 		}
 		c.text(columns[i], heading, -14, subtle, align)
 	}
-	for i, item := range priceItems(p) {
+	for i, item := range priceItems(p, c.showRMB) {
 		y := 284 + i*42
 		c.box(rect{48, y, 743, 1}, 0, pale)
 		c.text(rect{48, y, 115, 42}, item.label, -15, body, left)
@@ -166,7 +170,10 @@ func (c *canvas) drawPriceInfo() {
 		c.number(rect{390, y, 116, 42}, item.rate, 15, body, right)
 		c.number(rect{516, y, 275, 42}, item.unit, -16, green, right)
 	}
-	c.text(rect{28, 473, 789, 31}, priceBasis(p), -14, ink, left)
+	c.text(rect{28, 473, 505, 31}, priceBasis(p), -14, ink, left)
+	if convertPriceToRMB(p, c.showRMB) {
+		c.text(rect{542, 473, 273, 31}, "* 固定换算：1 USD = 7 CNY", 13, subtle, right)
+	}
 	if p.ContextMode != "" {
 		c.text(rect{28, 504, 789, 32}, "判档长度为单次请求的非缓存输入、缓存读取和缓存写入之和，不含输出或推理。", 13, subtle, left)
 	}

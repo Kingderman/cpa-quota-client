@@ -196,9 +196,24 @@ type priceItem struct {
 	label, base, rate, unit string
 }
 
-func priceItems(p quotaclient.Price) [4]priceItem {
+func convertPriceToRMB(p quotaclient.Price, rmb bool) bool {
+	return rmb && p.Currency == "USD"
+}
+
+func displayPriceCurrency(p quotaclient.Price, rmb bool) string {
+	if convertPriceToRMB(p, rmb) {
+		return "CNY*"
+	}
+	return p.Currency
+}
+
+func priceItems(p quotaclient.Price, rmb bool) [4]priceItem {
 	item := func(label string, micro, milli int64) priceItem {
-		return priceItem{label, quotaclient.FormatPrice(micro), quotaclient.FormatMultiplier(milli), quotaclient.FormatTierPrice(micro, milli)}
+		rate := quotaclient.FormatMultiplier(milli)
+		if convertPriceToRMB(p, rmb) {
+			return priceItem{label, quotaclient.FormatUSDPriceInCNY(micro, 0), rate, quotaclient.FormatUSDPriceInCNY(micro, milli)}
+		}
+		return priceItem{label, quotaclient.FormatPrice(micro), rate, quotaclient.FormatTierPrice(micro, milli)}
 	}
 	return [4]priceItem{
 		item("输入", p.InputMicro, p.InputMilli), item("输出", p.OutputMicro, p.OutputMilli),
@@ -216,10 +231,14 @@ func priceBasis(p quotaclient.Price) string {
 	return "所有上下文长度均采用相同单价。"
 }
 
-func priceDetails(p quotaclient.Price) string {
+func priceDetails(p quotaclient.Price, rmb bool) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s，%s，上下文长度 %s，每百万 Token（%s）。%s", p.Model, priceMode(p), contextRange(p), p.Currency, priceBasis(p))
-	for _, r := range priceItems(p) {
+	currency := p.Currency
+	if convertPriceToRMB(p, rmb) {
+		currency = "CNY，美元按固定汇率 ×7 换算"
+	}
+	fmt.Fprintf(&b, "%s，%s，上下文长度 %s，每百万 Token（%s）。%s", p.Model, priceMode(p), contextRange(p), currency, priceBasis(p))
+	for _, r := range priceItems(p, rmb) {
 		fmt.Fprintf(&b, "%s 基础价 %s，倍率 %s，本档单价 %s。", r.label, r.base, r.rate, r.unit)
 	}
 	return b.String()
