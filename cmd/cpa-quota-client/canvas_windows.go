@@ -134,6 +134,9 @@ func (a *desktop) paint(h uintptr) {
 	var ps paintStruct
 	dc, _, _ := beginPaint.Call(h, uintptr(unsafe.Pointer(&ps)))
 	defer endPaint.Call(h, uintptr(unsafe.Pointer(&ps)))
+	if a.motion != nil && a.motion.paint(dc, rect{0, 0, pageWidth, pageHeight}) {
+		return
+	}
 	if c := a.newCanvas(rect{0, 0, pageWidth, pageHeight}); c != nil {
 		c.drawPage()
 		c.commit(dc)
@@ -149,6 +152,9 @@ func (a *desktop) ownerDraw(lp uintptr) uintptr {
 	id := int(item.ID)
 	if id < idHome || id >= idEnd || item.Hwnd != a.handles[id] {
 		return 0
+	}
+	if a.motion != nil && id >= idQuery && id <= idQuota && a.motion.paint(item.DC, a.controlBounds(id)) {
+		return 1
 	}
 	if c := a.newCanvas(a.controlBounds(id)); c != nil {
 		c.drawControl(id, item.State&1 != 0, a.keyboard && item.State&0x10 != 0)
@@ -249,12 +255,17 @@ func brush(col color) uintptr {
 }
 
 func (c *canvas) box(b rect, radius int, col color) {
+	c.boxARGB(b, radius, col.argb())
+}
+
+func (c *canvas) boxARGB(b rect, radius int, argb uintptr) {
 	if b.w <= 0 || b.h <= 0 {
 		return
 	}
 	x, y := c.x(b.x), c.y(b.y)
 	w, h := c.x(b.x+b.w)-x, c.y(b.y+b.h)-y
-	br := brush(col)
+	var br uintptr
+	createBrush.Call(argb, uintptr(unsafe.Pointer(&br)))
 	defer deleteBrush.Call(br)
 	d := min(w, h, c.px(radius*2))
 	if d <= 1 {

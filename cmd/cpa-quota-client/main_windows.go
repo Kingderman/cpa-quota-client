@@ -21,6 +21,7 @@ const (
 	maxKey      = 512
 	followTimer = 1
 	statsTimer  = 2
+	metricTimer = 3
 )
 
 type reply struct {
@@ -60,6 +61,7 @@ type desktop struct {
 	tray     trayState
 	float    floatWindow
 	inspect  *metricView
+	motion   *metricMotion
 	updates  chan sessionSample
 	epoch    uint64
 	sampling bool
@@ -218,7 +220,16 @@ func windowProc(h uintptr, m uint32, w, l uintptr) uintptr {
 		default:
 		}
 		return 0
+	case 0x0018: // WM_SHOWWINDOW
+		if w == 0 {
+			a.stopMetricMotion()
+		}
+	case 0x001a: // WM_SETTINGCHANGE
+		if a.motion != nil && !metricMotionEnabled() {
+			a.stopMetricMotion()
+		}
 	case wmSize:
+		a.stopMetricMotion()
 		if w == 1 { // SIZE_MINIMIZED
 			a.epoch++
 		} else if h == a.hwnd {
@@ -236,6 +247,8 @@ func windowProc(h uintptr, m uint32, w, l uintptr) uintptr {
 		return 0
 	case wmTimer:
 		switch w {
+		case metricTimer:
+			a.tickMetricMotion(time.Now())
 		case followTimer:
 			if a.following && !a.tray.asking {
 				a.pollHost()
@@ -266,6 +279,7 @@ func windowProc(h uintptr, m uint32, w, l uintptr) uintptr {
 		}
 		return 0
 	case wmDestroy:
+		a.stopMetricMotion()
 		a.disposeTray()
 		a.request.invalidate()
 		close(a.done)
@@ -299,6 +313,21 @@ func (a *desktop) command(id, code int) {
 	}
 	if code != 0 {
 		return
+	}
+	if a.motion != nil {
+		switch id {
+		case 1, idQuery:
+			// 收起中的曲线区域与查询按钮重叠，不让连续点击发起网络请求。
+			return
+		case 2, idHome:
+			if a.motion.closing {
+				return // 连按返回不能继续退到会话列表或退出应用。
+			}
+		case idStats, idSpeed, idCache, idMetricBack:
+			// 保留反向过渡可用的当前帧。
+		default:
+			a.stopMetricMotion()
+		}
 	}
 	switch id {
 	case 1: // IDOK
@@ -412,6 +441,7 @@ func (a *desktop) changePage(next page, hint string) {
 	if a.page == next {
 		return
 	}
+	a.stopMetricMotion()
 	a.request.invalidate()
 	a.loading = true
 	prev := a.page
@@ -513,6 +543,7 @@ func (a *desktop) note(text string) {
 }
 
 func (a *desktop) clearRemote() {
+	a.stopMetricMotion()
 	a.request.invalidate()
 	a.reading = panelReading{}
 	a.catalog = catalog{}

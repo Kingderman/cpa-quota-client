@@ -171,7 +171,12 @@ func previewImage(c *canvas) *image.RGBA {
 
 func (a *desktop) savePreview(t *testing.T, dir, name string, img image.Image) {
 	t.Helper()
-	f, err := os.Create(filepath.Join(dir, fmt.Sprintf("%s-%d.png", name, a.dpi)))
+	savePreviewFile(t, filepath.Join(dir, fmt.Sprintf("%s-%d.png", name, a.dpi)), img)
+}
+
+func savePreviewFile(t *testing.T, path string, img image.Image) {
+	t.Helper()
+	f, err := os.Create(path)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -163,6 +163,9 @@ func (a *desktop) acceptSessions(s sessionSample) {
 }
 
 func (a *desktop) updateSessions() {
+	if a.motion != nil && a.listing() && a.inspect == nil {
+		a.stopMetricMotion()
+	}
 	if a.hwnd != 0 && a.page == overview {
 		a.syncControls(idQuery, idQuota+1)
 	}

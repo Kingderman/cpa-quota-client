@@ -344,6 +344,9 @@ func (a *desktop) isButton(h uintptr) bool {
 func (a *desktop) intercept(m winMsg) bool {
 	switch m.Message {
 	case wmMouseMove:
+		if a.motion != nil && a.fromHandle(m.Window) >= idQuery {
+			return false
+		}
 		if !a.isButton(m.Window) {
 			return false
 		}
@@ -370,11 +373,22 @@ func (a *desktop) intercept(m winMsg) bool {
 		}
 	case wmLButtonDown:
 		a.keyboard = false
+		if a.motion != nil {
+			id := a.fromHandle(m.Window)
+			if id == idQuery || id == idTrend || id == idRange20 || id == idRange60 {
+				// 不将点击交给尚未落位的查询按钮或图表。
+				a.stopMetricMotion()
+				return true
+			}
+		}
 		if m.Window == a.handles[idTrend] && a.shown(idTrend) {
 			a.chartPointer(m.LParam, true)
 		}
 	case wmKeyDown:
 		a.keyboard = true
+		if a.motion != nil && m.WParam != 27 && m.WParam != 13 && m.WParam != 32 {
+			a.stopMetricMotion()
+		}
 		if a.page == settings && a.stepCloseChoice(a.fromHandle(m.Window), m.WParam) {
 			return true
 		}
