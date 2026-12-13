@@ -1,0 +1,67 @@
+package main
+
+import "github.com/Kingderman/cpa-quota-client/internal/quotaclient"
+
+// 连接与启动项各自保存，原生控件测试可替换这三个系统边界。
+type settingsIO struct {
+	readStartup    func() (bool, error)
+	writeStartup   func(bool) error
+	saveConnection func(quotaclient.Settings) error
+}
+
+var closeOptions = [...]closeChoice{closeAsk, closeToTray, closeExit}
+
+// 关闭对话框可在设置页打开。记住选择后只同步这组三个选项，保留其他编辑草稿。
+func (a *desktop) syncCloseDraft() {
+	if a.page == settings {
+		a.selectCloseChoice(a.tray.defaultClose)
+	}
+}
+
+func (a *desktop) selectCloseChoice(v closeChoice) {
+	a.closeDraft = v
+	if a.hwnd != 0 {
+		for id := idCloseAsk; id <= idCloseExit; id++ {
+			a.updateControl(id)
+		}
+	}
+}
+
+func (a *desktop) stepCloseChoice(id int, key uintptr) bool {
+	if id < idCloseAsk || id > idCloseExit {
+		return false
+	}
+	index := id - idCloseAsk
+	switch key {
+	case 37, 38: // 左、上
+		index = (index + len(closeOptions) - 1) % len(closeOptions)
+	case 39, 40: // 右、下
+		index = (index + 1) % len(closeOptions)
+	default:
+		return false
+	}
+	a.selectCloseChoice(closeOptions[index])
+	a.focus(idCloseAsk + index)
+	return true
+}
+
+func (c *canvas) drawCloseOption(id int, b rect, hot bool) {
+	selected := c.closeDraft == closeOptions[id-idCloseAsk]
+	line, fill, fg := border, white, body
+	if hot {
+		line, fill = green, backdrop
+	}
+	if selected {
+		line, fill, fg = green, sea, green
+	}
+	c.box(b, 0, white)
+	c.box(b, 9, line)
+	c.box(b.inset(1), 8, fill)
+	if selected {
+		y := b.y + b.h/2
+		c.shape(green, 1.7, b.x+10, y, b.x+14, y+4, b.x+21, y-4)
+		b.x += 16
+		b.w -= 16
+	}
+	c.text(b, controls[id].label, -13, fg, center)
+}

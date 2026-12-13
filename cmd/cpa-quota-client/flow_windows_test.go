@@ -1,0 +1,180 @@
+//go:build windows
+
+package main
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"runtime"
+	"strings"
+	"sync/atomic"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/Kingderman/cpa-quota-client/internal/quotaclient"
+)
+
+// 隐藏窗口只连接回环测试服务器。进程隔离窗口类和 WM_QUIT，不运行 main 或加载用户设置。
+func TestHiddenWindowFlow(t *testing.T) {
+	if os.Getenv("CPA_CLIENT_SMOKE") != "1" {
+		t.Skip("设置 CPA_CLIENT_SMOKE=1 以验证 Windows 原生控件")
+	}
+	if os.Getenv("CPA_CLIENT_FLOW_CHILD") != "1" {
+		ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestHiddenWindowFlow$", "-test.count=1")
+		cmd.Env = append(os.Environ(), "CPA_CLIENT_FLOW_CHILD=1")
+		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("隐藏窗口验证失败：%v\n%s", err, out)
+		}
+		return
+	}
+
+	// 即使直接执行子进程用例，合成会话也只能写入临时目录。
+	home := t.TempDir()
+	t.Setenv("CODEX_HOME", home)
+	const key = "cum-window-only_synthetic"
+	const base = "/v0/resource/plugins/cpa-usage-manager/"
+	var queries, syncs atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" || r.Header.Get("Authorization") != "Bearer "+key {
+			t.Error("请求方法或凭据不正确")
+		}
+		switch r.RequestURI {
+		case base + "quota":
+			queries.Add(1)
+			fmt.Fprint(w, `{"limits":[{"period":"daily","remaining_percent":42.5}]}`)
+		case base + "prices":
+			switch syncs.Add(1) {
+			case 1:
+				w.WriteHeader(http.StatusNotFound)
+				return
+			case 3:
+				fmt.Fprint(w, tierCatalogJSON)
+				return
+			}
+			rows := make([]string, priceRows+1)
+			for i := range rows {
+				rows[i] = fmt.Sprintf(`{"model":"model-%02d","currency":"USD","input_micro":1234567,"output_micro":2000000,"cache_read_micro":1,"cache_creation_micro":0}`, i)
+			}
+			fmt.Fprintf(w, `{"items":[%s]}`, strings.Join(rows, ","))
+		default:
+			t.Error("意外请求")
+		}
+	}))
+	defer server.Close()
+
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	token, ok := startGraphics()
+	if !ok {
+		t.Fatal("图形组件初始化失败")
+	}
+	defer stopGraphics.Call(token)
+	app = newDesktop(96)
+	defer app.freeFonts()
+	if !app.create() {
+		t.Fatal("无法创建隐藏窗口")
+	}
+	defer destroyWindow.Call(app.hwnd)
+	app.cfg = quotaclient.Settings{ServerURL: server.URL, APIKey: key}
+	app.changePage(overview, "")
+	click := func(id int) { sendMessage.Call(app.hwnd, wmCommand, uintptr(id), app.handles[id]) }
+	deliver := func(switchBeforeDispatch bool) {
+		t.Helper()
+		select {
+		case result := <-app.answers:
+			if switchBeforeDispatch {
+				if result.err != nil || len(result.items) == 0 {
+					t.Fatal("切页前应收到一份可用的新价格")
+				}
+				click(idHome)
+			}
+			app.answers <- result
+			sendMessage.Call(app.hwnd, wmAppResult, 0, 0)
+		case <-time.After(5 * time.Second):
+			t.Fatal("没有收到请求结果")
+		}
+	}
+	if visible, _, _ := isWindowVisible.Call(app.hwnd); visible != 0 || app.reader != nil ||
+		app.request.cancel != nil || queries.Load()+syncs.Load() != 0 {
+		t.Fatal("初始化不应显示窗口、读取会话或发起请求")
+	}
+	exerciseWindowSessions(t, home, click, func() {
+		click(idQuery)
+		click(idQuery)         // 忙碌时忽略重复点击。
+		click(idSessionExpand) // 展开时查询可以完成，额度暂不显示。
+		deliver(false)
+		if queries.Load() != 1 || app.request.cancel != nil || len(app.reading.rows) != 1 ||
+			app.reading.rows[0].Value != "42.5%" || !app.fullList() || app.shown(idQuery) ||
+			readText(app.handles[idQuota], 256) != "" {
+			t.Fatal("展开时应仅保存一次额度回包，隐藏按钮和原生额度读数")
+		}
+		click(idSessionExpand)
+		if app.expanded || !app.shown(idQuery) || !strings.Contains(readText(app.handles[idQuota], 256), "42.5%") {
+			t.Fatal("收起后应恢复原额度和查询按钮")
+		}
+	})
+	click(idPrices)
+	if app.page != prices || syncs.Load() != 0 || app.request.cancel != nil {
+		t.Fatal("进入价目表不应自动同步")
+	}
+	click(idSync)
+	deliver(false)
+	if !app.catalog.unavailable || app.catalog.status != quotaclient.ErrPricesUnavailable.Error() || len(app.catalog.items) != 0 {
+		t.Fatal("404 应提示未开通，不显示价格")
+	}
+	click(idSync)
+	deliver(false)
+	if app.catalog.pages() != 2 || app.catalog.status != "" || !strings.Contains(readText(app.handles[idPriceRow], 512), "1.234567") {
+		t.Fatal("价格同步结果未正确进入控件")
+	}
+	assertCleared := func(start int) {
+		t.Helper()
+		for id := start; id < idEnd; id++ {
+			if readText(app.handles[id], 512) != "" {
+				t.Fatalf("控件 %d 仍保留上一份读数的辅助功能名称", id)
+			}
+		}
+	}
+	if readText(app.handles[idPriceRow+1], 512) == "" {
+		t.Fatal("首页应有多条可读报价")
+	}
+	click(idNext)
+	if app.catalog.index != 1 {
+		t.Fatal("价格翻页失败")
+	}
+	assertCleared(idPriceRow + 1)
+	setText(app.handles[idFilter], "no-match")
+	assertCleared(idPriceRow)
+	setText(app.handles[idFilter], "MODEL-01")
+	if len(app.catalog.visible) != 1 || app.catalog.index != 0 || app.catalog.visible[0].Model != "model-01" || syncs.Load() != 2 {
+		t.Fatal("搜索应在本机过滤，并返回第一页")
+	}
+	setText(app.handles[idFilter], "")
+	click(idSync)
+	deliver(false)
+	exerciseTierPrices(t)
+	if syncs.Load() != 3 || queries.Load() != 1 {
+		t.Fatal("切换价档或查看详情不应发起网络请求")
+	}
+	click(idSync)
+	deliver(true) // 等服务器已成功返回，再切页，模拟价格消息迟到。
+	if app.page != overview || app.request.cancel != nil || len(app.reading.rows) != 1 || app.reading.rows[0].Value != "42.5%" || queries.Load() != 1 {
+		t.Fatal("迟到的价格结果不能污染额度")
+	}
+	assertCleared(idPriceRow)
+	if !strings.Contains(readText(app.handles[idQuota], 256), "42.5%") {
+		t.Fatal("回到概览后应重新显示同一密钥的读数")
+	}
+	app.clearRemote()
+	assertCleared(idQuota)
+
+	exerciseCloseSettings(t)
+}

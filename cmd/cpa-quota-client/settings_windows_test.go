@@ -1,0 +1,112 @@
+package main
+
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/Kingderman/cpa-quota-client/internal/quotaclient"
+)
+
+func TestCloseChoiceControls(t *testing.T) {
+	a := newDesktop(96)
+	a.page = settings
+	for i, choice := range closeOptions {
+		id := idCloseAsk + i
+		a.command(id, 0)
+		if !a.shown(id) || a.closeDraft != choice || !strings.Contains(a.label(id), "已选中") {
+			t.Fatalf("退出方式 %d 无法选中", i)
+		}
+		if !a.stepCloseChoice(id, 39) || a.closeDraft != closeOptions[(i+1)%len(closeOptions)] {
+			t.Fatal("向右切换错误")
+		}
+		if !a.stepCloseChoice(id, 37) || a.closeDraft != closeOptions[(i+2)%len(closeOptions)] {
+			t.Fatal("向左切换错误")
+		}
+	}
+	if a.stepCloseChoice(idURL, 39) || a.stepCloseChoice(idCloseExit, 9) || a.tray.defaultClose != closeAsk {
+		t.Fatal("键盘选择不应拦截编辑、Tab 或写入持久设置")
+	}
+}
+
+// 在 TestHiddenWindowFlow 的独立子进程内通过原生按钮验证。隔离所有持久化与托盘操作。
+func exerciseCloseSettings(t *testing.T) {
+	t.Helper()
+	a := app
+	original := a.cfg
+	a.remembered = true
+	var changedOther bool
+	a.settingsIO = settingsIO{
+		readStartup:    func() (bool, error) { return true, nil },
+		writeStartup:   func(bool) error { changedOther = true; return nil },
+		saveConnection: func(quotaclient.Settings) error { changedOther = true; return nil },
+	}
+	var saved []closeChoice
+	var fail bool
+	a.tray.persist = func(v closeChoice) error {
+		if fail {
+			return errors.New("测试写入失败")
+		}
+		saved = append(saved, v)
+		return nil
+	}
+	a.tray.notify = func(uint32) bool { return true }
+	a.tray.ask = func() closeChoice {
+		a.tray.rememberClose = true
+		return closeToTray
+	}
+	click := func(id int) { sendMessage.Call(a.handles[id], 0x00f5, 0, 0) } // BM_CLICK
+	checkMode := func(id int) {
+		t.Helper()
+		if a.page != settings || !strings.Contains(readText(a.handles[id], 128), "已选中") {
+			t.Fatal("原生设置页没有显示正确的退出方式")
+		}
+	}
+	click(idSettings)
+	checkMode(idCloseAsk)
+	if readText(a.handles[idKey], maxKey) != original.APIKey {
+		t.Fatal("窗口未装入合成密钥")
+	}
+	setText(a.handles[idURL], original.ServerURL+"/changed")
+	if readText(a.handles[idKey], maxKey) != "" || a.cfg.APIKey != original.APIKey {
+		t.Fatal("修改地址应只清空未提交的密钥")
+	}
+	click(idCloseExit)
+	checkMode(idCloseExit)
+	setText(a.handles[idKey], "unsaved")
+	sendMessage.Call(a.hwnd, wmClose, 0, 0)
+	checkMode(idCloseTray)
+	if !a.tray.hidden || len(saved) != 1 || saved[0] != closeToTray ||
+		readText(a.handles[idURL], maxURL) != original.ServerURL+"/changed" || readText(a.handles[idKey], maxKey) != "unsaved" {
+		t.Fatal("记住退出选择时丢失了未保存的设置草稿")
+	}
+	click(idBack)
+	click(idSettings)
+	checkMode(idCloseTray)
+	click(idCloseExit)
+	click(idBack)
+	click(idSettings)
+	checkMode(idCloseTray)
+	if len(saved) != 1 || !a.intercept(winMsg{Window: a.handles[idCloseTray], Message: wmKeyDown, WParam: 39}) {
+		t.Fatal("取消设置后写入了退出选择，或方向键未能选择下一项")
+	}
+	checkMode(idCloseExit)
+	fail = true
+	click(idSave)
+	if a.page != settings || a.hint == "" || a.tray.defaultClose != closeToTray {
+		t.Fatal("保存失败应留在设置中，并保留上一个生效值")
+	}
+	fail = false
+	click(idSave)
+	if a.page != overview || a.tray.defaultClose != closeExit || a.cfg != original || len(saved) != 2 {
+		t.Fatal("退出方式保存后影响连接或返回页面")
+	}
+	a.cfg, a.remembered = quotaclient.Settings{}, false
+	click(idSettings)
+	checkMode(idCloseExit)
+	click(idCloseAsk)
+	click(idSave)
+	if changedOther || a.tray.defaultClose != closeAsk || a.page != overview || len(saved) != 3 || saved[2] != closeAsk {
+		t.Fatal("未配置 CPA 时应能独立恢复询问，不能修改连接或启动设置")
+	}
+}

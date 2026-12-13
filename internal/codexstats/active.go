@@ -1,0 +1,271 @@
+package codexstats
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"os"
+	"path"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// Session 表示一条主会话当前这一轮的读数。ID 是会话短标识，同一会话的新任务
+// 沿用 ID，通过 StartedAt 区分。Project 仅保留清洗过的工作目录末段。
+type Session struct {
+	Snapshot
+	ID, Project          string
+	StartedAt, UpdatedAt time.Time
+	Breakdown            ContextBreakdown
+	// 详情历史跨越同一主会话的多轮任务，按时间升序，不能用于本轮的即时读数。
+	SpeedHistory []SpeedSample
+	CacheHistory []CacheSample
+}
+
+const (
+	idle        = "暂无运行中的任务"
+	missing     = "未找到 Codex 会话"
+	unavailable = "无法读取 Codex 会话"
+	running     = "运行中"
+	finished    = "最近完成"
+	idleTimeout = 30 * time.Minute
+	recentLimit = 24 * time.Hour
+)
+
+// ReadActive 返回所有运行中的主任务，按开始时间升序排列，避免行随每次写入跳动。
+func (r *Reader) ReadActive() ([]Session, string) { return r.readActive(time.Now()) }
+
+// LastFinished 从各会话最后一轮中返回 24 小时内最近正常完成的一轮，不重复访问文件。
+func (r *Reader) LastFinished() (Session, bool) {
+	return r.last, r.last.Status == finished
+}
+
+var (
+	uuid        = regexp.MustCompile(`(?i)^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$`)
+	projectName = regexp.MustCompile(`^[\pL\pN._() -]{1,64}$`)
+	credential  = regexp.MustCompile(`(?i)cum-|(^|[^\pL\pN])(sk-|bearer |authorization|x-api-key|api[_-]key)`)
+)
+
+func shortID(id, name string) string {
+	if uuid.MatchString(id) {
+		return strings.ToLower(id[len(id)-8:])
+	}
+	hash := sha256.Sum256([]byte(name))
+	return hex.EncodeToString(hash[:4])
+}
+
+func displayProject(cwd string) string {
+	base := path.Base(strings.TrimRight(strings.ReplaceAll(cwd, `\`, "/"), "/"))
+	if !projectName.MatchString(base) || base == "." || base == ".." ||
+		strings.TrimSpace(base) != base || credential.MatchString(base) {
+		return "本地会话"
+	}
+	return base
+}
+
+// 只记录字段是否有非 null 值，不保留错误文本或限流详情。
+type jsonPresent bool
+
+func (flag *jsonPresent) UnmarshalJSON(b []byte) error {
+	*flag = jsonPresent(!bytes.Equal(b, []byte("null")))
+	return nil
+}
+
+func (e event) starts() bool {
+	return e.Type == "event_msg" && (e.Payload.Type == "task_started" || e.Payload.Type == "turn_started")
+}
+
+func (e event) ends() bool {
+	if e.Type == "event_msg" {
+		switch e.Payload.Type {
+		case "task_complete", "turn_complete", "turn_aborted", "task_aborted", "shutdown_complete":
+			return true
+		}
+	}
+	return false
+}
+
+func (e event) success() bool {
+	return !bool(e.Payload.Error) && (e.Payload.Type == "task_complete" || e.Payload.Type == "turn_complete")
+}
+
+func (e *event) decode(line []byte, now time.Time) bool {
+	if json.Unmarshal(line, e) != nil {
+		return false
+	}
+	if e.Time.IsZero() {
+		switch {
+		case e.starts() && e.Payload.Started > 0:
+			e.Time = time.Unix(e.Payload.Started, 0)
+		case e.ends() && e.Payload.Completed > 0:
+			e.Time = time.Unix(e.Payload.Completed, 0)
+		case e.Payload.End > 0:
+			e.Time = time.UnixMilli(e.Payload.End)
+		}
+	}
+	return !e.Time.After(now.Add(allowedClockSkew))
+}
+
+func (s *session) begin(e event) {
+	s.StartedAt, s.UpdatedAt, s.turn = e.Time, e.Time, e.Payload.Turn
+	s.Project = s.initialProject
+	s.Snapshot = Snapshot{Status: running, ContextWindow: e.Payload.Window}
+	s.pending = false
+}
+
+func (s *session) observe(line []byte, now time.Time) {
+	var e event
+	if e.decode(line, now) {
+		s.record(e, now)
+	}
+}
+
+func terminalPrefix(line []byte) bool {
+	return bytes.Contains(line, []byte(`"event_msg"`)) &&
+		(bytes.Contains(line, []byte(`"task_complete"`)) || bytes.Contains(line, []byte(`"turn_complete"`)) ||
+			bytes.Contains(line, []byte(`"task_aborted"`)) || bytes.Contains(line, []byte(`"turn_aborted"`)) ||
+			bytes.Contains(line, []byte(`"shutdown_complete"`)))
+}
+
+func (s *session) record(e event, now time.Time) {
+	if e.starts() && !e.Time.IsZero() {
+		s.begin(e)
+		return
+	}
+	if s.Status != running || (s.turn != "" && e.Payload.Turn != "" && e.Payload.Turn != s.turn) ||
+		(!e.Time.IsZero() && e.Time.Before(s.StartedAt)) {
+		return
+	}
+	if e.ends() {
+		s.Status = ""
+		if e.success() && !e.Time.IsZero() {
+			s.Status, s.UpdatedAt = finished, e.Time
+			s.endOffset = s.offset
+		}
+		return
+	}
+	switch e.Type {
+	case "event_msg", "response_item", "turn_context", "token_usage_record", "compacted":
+		if e.Type == "turn_context" && e.Payload.CWD != "" {
+			s.Project = displayProject(e.Payload.CWD)
+		}
+		if e.Time.After(s.UpdatedAt) {
+			s.UpdatedAt = e.Time
+		}
+		if e.Payload.End > 0 && time.UnixMilli(e.Payload.End).Before(s.StartedAt) {
+			return
+		}
+		s.apply(e, now)
+	}
+}
+
+// 逆向扫描按实际换行位置取完整行。跨块时只补读这一行的缺口，
+// 超长行仅允许候选终止事件补读，避免把大段工具输出装入内存。
+func (b *buffers) lineAt(f *os.File, suffix []byte, offset, size int64) ([]byte, error) {
+	if size <= 0 || size >= maxTail {
+		return nil, nil
+	}
+	n := min(size, maxLine)
+	var prefix []byte
+	if int64(len(suffix)) >= n {
+		prefix = suffix[:n]
+	} else {
+		prefix = b.tail[maxLine : maxLine+n]
+		copy(prefix, suffix)
+		if _, err := f.ReadAt(prefix[len(suffix):], offset+int64(len(suffix))); err != nil {
+			return nil, err
+		}
+	}
+	if size < maxLine {
+		return prefix, nil
+	}
+	if !terminalPrefix(prefix) {
+		return nil, nil
+	}
+	line := make([]byte, size)
+	copy(line, prefix)
+	_, err := f.ReadAt(line[n:], offset+n)
+	return line, err
+}
+
+// 首读或追加跨越尾窗时，逆向分块找最近一轮开始位置。即使工具输出很大，
+// task_started 早已离开 4 MiB 的指标窗口，也能确定当前任务及其初始模型。
+func (s *session) seekTurn(f *os.File, b *buffers, now time.Time, hydrate bool) error {
+	if b.tail == nil {
+		b.tail = make([]byte, 2*maxLine)
+	}
+	lineEnd := int64(-1) // 未遇到换行前只是一段未完成的尾行。
+	var model, project, turn string
+	var terminalEnd int64
+search:
+	for end := s.info.Size(); end > s.offset; {
+		start := max(s.offset, end-maxLine)
+		block := b.tail[:end-start]
+		if _, err := f.ReadAt(block, start); err != nil {
+			return err
+		}
+		for limit := len(block); limit >= 0; {
+			stop := bytes.LastIndexByte(block[:limit], '\n')
+			if stop < 0 && start != s.offset {
+				break
+			}
+			limit = stop
+			pos := start + int64(stop+1)
+			after := lineEnd + 1
+			line, err := b.lineAt(f, block[stop+1:], pos, lineEnd-pos)
+			if err != nil {
+				return err
+			}
+			lineEnd = pos - 1
+			if !bytes.Contains(line, []byte(`"event_msg"`)) &&
+				!bytes.Contains(line, []byte(`"turn_context"`)) {
+				continue
+			}
+			var e event
+			if !e.decode(line, now) {
+				continue
+			}
+			if e.Type == "turn_context" && model == "" {
+				model, turn = displayModel(e.Payload.Model), e.Payload.Turn
+				if e.Payload.CWD != "" {
+					project = displayProject(e.Payload.CWD)
+				}
+			}
+			if e.starts() && !e.Time.IsZero() {
+				s.begin(e)
+				if turn == "" || s.turn == "" || turn == s.turn {
+					s.Model = model
+					if project != "" {
+						s.Project = project
+					}
+				}
+				s.offset, s.skip = after, false
+				break search
+			}
+			if !e.ends() {
+				continue
+			}
+			if pos < s.info.Size()-maxTail {
+				terminalEnd = after
+			}
+			if !hydrate && s.Status != running && !e.Time.IsZero() &&
+				now.Sub(e.Time) >= idleTimeout {
+				s.Status, s.UpdatedAt, s.pending = "", e.Time, e.success()
+				if s.pending {
+					s.Status = finished
+				}
+				s.offset, s.skip = after, false
+				return nil
+			}
+		}
+		end = start
+	}
+	// 收尾后仍可能产生大量工具事件。先读到收尾，不能因最后的指标窗口
+	// 不含终止事件就误将已完成任务当作运行中。
+	if terminalEnd > s.offset {
+		return s.consume(f, b.reader, terminalEnd, now)
+	}
+	return nil
+}

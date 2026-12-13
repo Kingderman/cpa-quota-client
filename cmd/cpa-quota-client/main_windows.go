@@ -1,0 +1,687 @@
+package main
+
+import (
+	"errors"
+	"os"
+	"runtime"
+	"strings"
+	"time"
+	"unsafe"
+
+	"github.com/Kingderman/cpa-quota-client/internal/codexstats"
+	"github.com/Kingderman/cpa-quota-client/internal/quotaclient"
+	"github.com/Kingderman/cpa-quota-client/internal/quotafollow"
+	"golang.org/x/sys/windows"
+)
+
+const (
+	title       = "CPA 额度助手"
+	className   = "CPAQuotaClientWindow.v1"
+	maxURL      = 2048
+	maxKey      = 512
+	followTimer = 1
+	statsTimer  = 2
+)
+
+type reply struct {
+	id    uint64
+	data  quotaclient.Result
+	items []quotaclient.Price
+	err   error
+}
+
+// 除只用于投递的通道和一次只在一个后台任务中使用的 Reader，窗口状态均由消息线程独占。
+type desktop struct {
+	hwnd, instance    uintptr
+	dpi               int
+	fonts             map[fontKey]uintptr
+	handles           [idEnd]uintptr
+	hover             int
+	keyboard, loading bool
+	page, returnPage  page
+	reading           panelReading
+	catalog           catalog
+	provider          quotaclient.PriceProvider
+	hint              string
+
+	cfg                                     quotaclient.Settings
+	remembered, startupKnown, startupBefore bool
+	draftURL                                string
+	checks                                  [3]bool
+	following, hostKnown, lastRunning       bool
+	closeDraft                              closeChoice
+	settingsIO                              settingsIO
+
+	request queryGate
+	answers chan reply
+	reader  *codexstats.Reader
+	sessionBoard
+	tray     trayState
+	float    floatWindow
+	inspect  *metricView
+	updates  chan sessionSample
+	epoch    uint64
+	sampling bool
+	done     chan struct{}
+}
+
+var app *desktop
+
+func newDesktop(dpi int) *desktop {
+	return &desktop{
+		dpi: dpi, page: allPages, fonts: make(map[fontKey]uintptr),
+		provider: quotaclient.HTTPPriceProvider{}, answers: make(chan reply, 4),
+		updates: make(chan sessionSample, 1), done: make(chan struct{}),
+		settingsIO: settingsIO{
+			readStartup: quotafollow.StartupEnabled, writeStartup: quotafollow.SetStartup,
+			saveConnection: quotaclient.SaveSettings,
+		},
+	}
+}
+
+func main() {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	follow := len(os.Args) == 2 && os.Args[1] == "--follow-chatgpt"
+	if len(os.Args) != 1 && !follow {
+		// 不回显传入参数；不从命令行读取访问密钥。
+		popup("双击程序可独立运行。跟随模式参数：--follow-chatgpt")
+		return
+	}
+
+	// 同一登录会话只运行一份；双击可找回跟随模式下的隐藏窗口。
+	mu, err := windows.CreateMutex(nil, false, wide(`Local\CPAQuotaClient.Instance.v1`))
+	if mu != 0 {
+		defer windows.CloseHandle(mu)
+	}
+	if errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
+		if !follow {
+			revealExisting()
+		}
+		return
+	}
+	if err != nil {
+		popup("无法启动额度窗口。请关闭已有实例后重试。")
+		return
+	}
+
+	dpi := desktopDPI()
+	token, ok := startGraphics()
+	if !ok {
+		popup("无法初始化 Windows 图形组件。")
+		return
+	}
+	defer stopGraphics.Call(token)
+	app = newDesktop(dpi)
+	defer app.freeFonts()
+	if !app.create() {
+		popup("无法创建额度窗口。")
+		return
+	}
+	app.tray.defaultClose = loadCloseChoice()
+	cfg, err := quotaclient.LoadSettings()
+	if err == nil {
+		app.cfg = cfg
+		app.remembered = cfg.APIKey != ""
+	} else {
+		app.reading.status = "无法读取已保存的设置，请重新设置。"
+	}
+	app.changePage(overview, "")
+	app.ensureTray()
+	app.setFollow(follow)
+	app.restoreFloat()
+	if timer, _, _ := setTimer.Call(app.hwnd, statsTimer, 3000, 0); timer == 0 {
+		app.note("无法启动本机统计定时器，切回概览时更新。")
+	}
+	app.sample()
+
+	var msg winMsg
+	for {
+		r, _, _ := getMessage.Call(uintptr(unsafe.Pointer(&msg)), 0, 0, 0)
+		if int32(r) <= 0 {
+			break
+		}
+		if app.intercept(msg) {
+			continue
+		}
+		handled, _, _ := isDialogMessage.Call(app.hwnd, uintptr(unsafe.Pointer(&msg)))
+		if handled == 0 {
+			translateMessage.Call(uintptr(unsafe.Pointer(&msg)))
+			dispatchMessage.Call(uintptr(unsafe.Pointer(&msg)))
+		}
+	}
+	// GetMessage 出错或收到额外的 WM_QUIT 时同样清理托盘与悬浮窗。
+	if !app.tray.disposed {
+		destroyWindow.Call(app.hwnd)
+	}
+}
+
+func revealExisting() {
+	// Mutex 可能刚刚由对方创建而窗口尚未注册。仅手动启动时等待一下。
+	for i := 0; i < 40; i++ {
+		h, _, _ := findWindow.Call(uintptr(unsafe.Pointer(wide(className))), 0)
+		if h != 0 {
+			postMessage.Call(h, wmAppReveal, 0, 0)
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	popup("额度窗口正在启动，请稍后再次双击。")
+}
+
+func windowProc(h uintptr, m uint32, w, l uintptr) uintptr {
+	a := app
+	if m == taskbarCreated && m != 0 {
+		a.restoreTray()
+		return 0
+	}
+	switch m {
+	case wmPaint:
+		a.paint(h)
+		return 0
+	case wmEraseBkgnd:
+		return 1 // 一次性拷贝内存位图；系统擦背景会使更新闪烁。
+	case wmDrawItem:
+		return a.ownerDraw(l)
+	case wmCtlColorEdit:
+		setTextColor.Call(w, ink.bgr())
+		setBkColor.Call(w, white.bgr())
+		brush, _, _ := getStockObject.Call(0)
+		return brush
+	case wmSetCursor:
+		if a.isButton(w) {
+			cursor, _, _ := loadCursor.Call(0, 32649) // IDC_HAND
+			setCursor.Call(cursor)
+			return 1
+		}
+	case wmCommand:
+		if !a.loading {
+			a.command(int(w&0xffff), int((w>>16)&0xffff))
+		}
+		return 0
+	case wmAppResult:
+		a.collect()
+		return 0
+	case wmAppStats:
+		select {
+		case s := <-a.updates:
+			a.sampling = false
+			if a.shouldSample() {
+				if s.epoch == a.epoch {
+					a.acceptSessions(s)
+				} else {
+					// 返回概览时，离开前的采样已过时。仍只允许一个后台 Reader。
+					a.sample()
+				}
+			}
+		default:
+		}
+		return 0
+	case wmSize:
+		if w == 1 { // SIZE_MINIMIZED
+			a.epoch++
+		} else if h == a.hwnd {
+			a.sample()
+		}
+	case wmAppReveal:
+		if !a.tray.asking {
+			a.setFollow(false)
+			a.checks[idFollow-idRemember] = false
+		}
+		a.revealMain()
+		return 0
+	case wmTray:
+		a.trayEvent(w, l)
+		return 0
+	case wmTimer:
+		switch w {
+		case followTimer:
+			if a.following && !a.tray.asking {
+				a.pollHost()
+			}
+		case statsTimer:
+			if a.tray.wanted && !a.tray.ready {
+				a.ensureTray()
+			}
+			a.sample()
+		}
+		return 0
+	case wmMouseWheel:
+		step := -1
+		if int16(w>>16) < 0 {
+			step = 1
+		}
+		if a.pageBy(step) {
+			return 0
+		}
+	case wmClose:
+		a.requestClose()
+		return 0
+	case wmQueryEndSession:
+		return 1
+	case wmEndSession:
+		if w != 0 {
+			destroyWindow.Call(h)
+		}
+		return 0
+	case wmDestroy:
+		a.disposeTray()
+		a.request.invalidate()
+		close(a.done)
+		killTimer.Call(h, followTimer)
+		killTimer.Call(h, statsTimer)
+		postQuitMessage.Call(0)
+		return 0
+	}
+	v, _, _ := defWindowProc.Call(h, uintptr(m), w, l)
+	return v
+}
+
+func (a *desktop) command(id, code int) {
+	if code == enChange {
+		switch {
+		case id == idURL && a.page == settings:
+			// 修改了旧地址再改回也需重新填写 Key。
+			if v := readText(a.handles[idURL], maxURL); v != a.draftURL {
+				a.draftURL = v
+				setText(a.handles[idKey], "")
+			}
+		case id == idFilter && a.page == prices:
+			a.catalog.filter(readText(a.handles[idFilter], 256))
+			a.refresh()
+		}
+		return
+	}
+	if code == enSetFocus || code == enKillFocus {
+		invalidate(a.hwnd)
+		return
+	}
+	if code != 0 {
+		return
+	}
+	switch id {
+	case 1: // IDOK
+		if a.page == settings {
+			a.apply()
+		} else if a.shown(idQuery) && a.enabled(idQuery) {
+			if focus, _, _ := getFocus.Call(); focus != 0 && focus == a.handles[idQuery] {
+				a.fetch()
+			}
+		}
+		return
+	case 2: // IDCANCEL
+		switch a.page {
+		case settings:
+			a.changePage(a.returnPage, "")
+		case prices:
+			if a.catalog.detail != 0 {
+				a.closePriceDetail()
+			} else {
+				a.changePage(overview, "")
+			}
+		case overview:
+			if a.inspect != nil {
+				a.closeMetric()
+			} else if a.selectedID != "" {
+				a.backToSessions()
+			} else {
+				a.requestClose()
+			}
+		}
+		return
+	}
+	if id < idHome || id >= idEnd || !a.shown(id) || !a.enabled(id) {
+		return
+	}
+	switch id {
+	case idHome, idPrices, idSettings:
+		if id == idPrices && a.page == prices && a.catalog.detail != 0 {
+			a.closePriceDetail()
+			return
+		}
+		if id == idHome && a.inspect != nil {
+			a.closeMetric()
+			return
+		}
+		if id == idHome && a.page == overview && a.selectedID != "" {
+			a.backToSessions()
+			return
+		}
+		a.changePage(page(id-idHome), "")
+	case idQuery, idSync:
+		a.fetch()
+	case idFloat:
+		a.setFloatVisible(!a.floatVisible())
+	case idPrev:
+		a.turnPage(a.catalog.index - 1)
+	case idNext:
+		a.turnPage(a.catalog.index + 1)
+	case idPriceBack:
+		a.closePriceDetail()
+	case idTierPrev:
+		a.stepPrice(-1)
+	case idTierNext:
+		a.stepPrice(1)
+	case idSessionPrev:
+		a.pageBy(-1)
+	case idSessionNext:
+		a.pageBy(1)
+	case idSessionBack:
+		a.backToSessions()
+	case idSessionExpand:
+		a.toggleExpanded()
+	case idStats, idSpeed, idCache:
+		a.openMetric(idContextTab + id - idStats)
+	case idMetricBack:
+		a.closeMetric()
+	case idContextTab, idSpeedTab, idCacheTab:
+		a.openMetric(id)
+	case idRange20, idRange60:
+		a.inspect.short = id == idRange20
+		a.inspect.resetCursor()
+		a.updateSessions()
+		a.focus(idTrend)
+	case idTrend:
+		a.togglePoint()
+	case idRemember, idFollow, idStartup:
+		i := id - idRemember
+		a.checks[i] = !a.checks[i]
+		a.updateControl(id)
+	case idCloseAsk, idCloseTray, idCloseExit:
+		a.selectCloseChoice(closeOptions[id-idCloseAsk])
+	case idSave:
+		a.apply()
+	case idBack:
+		a.changePage(a.returnPage, "")
+	default:
+		if isSessionRow(id) {
+			a.openSession(id - idSessionRow)
+		} else if _, ok := a.catalog.at(id - idPriceRow); ok {
+			a.catalog.detail = a.catalog.index*priceRows + id - idPriceRow + 1
+			a.refresh()
+			a.focus(idPriceBack)
+		}
+	}
+}
+
+func (a *desktop) changePage(next page, hint string) {
+	if a.page == next {
+		return
+	}
+	a.request.invalidate()
+	a.loading = true
+	prev := a.page
+	if prev == prices {
+		a.catalog.detail = 0
+	}
+	if prev == overview {
+		a.epoch++
+		a.inspect = nil
+	}
+	a.page = next
+	a.hint = hint
+	a.hover = 0
+	if next == settings {
+		a.returnPage = prev
+		a.closeDraft = a.tray.defaultClose
+		a.draftURL = a.cfg.ServerURL
+		setText(a.handles[idURL], a.cfg.ServerURL)
+		setText(a.handles[idKey], a.cfg.APIKey)
+		on, err := a.settingsIO.readStartup()
+		a.startupKnown, a.startupBefore = err == nil, on
+		a.checks = [3]bool{a.remembered, a.following, a.startupKnown && on}
+		if err != nil {
+			a.hint = "暂时无法读取 Windows 登录自启设置。"
+		}
+	} else if prev == settings {
+		setText(a.handles[idKey], "")
+		a.draftURL = ""
+	}
+	a.loading = false
+	a.refresh()
+	if prev != allPages {
+		id := idQuery
+		if next == settings {
+			id = idURL
+			if a.cfg.ServerURL != "" && a.cfg.APIKey == "" {
+				id = idKey
+			}
+		} else if next == prices {
+			id = idSync
+		} else if a.fullList() {
+			id = idSessionRow
+		}
+		a.focus(id)
+	}
+	if next == overview {
+		a.sample()
+	}
+}
+
+func (a *desktop) apply() {
+	cfg := quotaclient.Settings{
+		ServerURL: strings.TrimSpace(readText(a.handles[idURL], maxURL)),
+		APIKey:    strings.TrimSpace(readText(a.handles[idKey], maxKey)),
+	}
+	remember := a.checks[0] && cfg.APIKey != ""
+	// 仅改应用偏好时不重写 DPAPI。连接为空也能保存退出方式。
+	if cfg != a.cfg || remember != a.remembered {
+		if err := cfg.Validate(); err != nil {
+			a.note(err.Error())
+			return
+		}
+		save := cfg
+		if !remember {
+			save.APIKey = ""
+		}
+		if err := a.settingsIO.saveConnection(save); err != nil {
+			a.note(err.Error())
+			return
+		}
+		if cfg != a.cfg {
+			a.clearRemote()
+		}
+		a.cfg, a.remembered = cfg, remember
+	}
+	follow, startup := a.checks[idFollow-idRemember], a.checks[idStartup-idRemember]
+	if a.startupKnown && startup != a.startupBefore {
+		if err := a.settingsIO.writeStartup(startup); err != nil {
+			a.note("无法更新 Windows 登录自启设置，请重试。")
+			return
+		}
+		a.startupBefore = startup
+	}
+	if a.closeDraft != a.tray.defaultClose {
+		if err := a.saveCloseChoice(a.closeDraft); err != nil {
+			a.note(err.Error())
+			return
+		}
+	}
+	a.changePage(a.returnPage, "")
+	if follow != a.following {
+		a.setFollow(follow)
+	}
+}
+
+func (a *desktop) note(text string) {
+	a.hint = text
+	invalidate(a.hwnd)
+}
+
+func (a *desktop) clearRemote() {
+	a.request.invalidate()
+	a.reading = panelReading{}
+	a.catalog = catalog{}
+	setText(a.handles[idFilter], "")
+	// 隐藏页的辅助功能名称也不能留下旧密钥对应的读数。
+	setText(a.handles[idQuota], "")
+	setText(a.handles[idPriceInfo], "")
+	for id := idPriceRow; id < idEnd; id++ {
+		setText(a.handles[id], "")
+	}
+}
+
+func (a *desktop) configured() bool { return a.cfg.ServerURL != "" && a.cfg.APIKey != "" }
+
+func (a *desktop) fetch() {
+	if !a.shown(idQuery) && !a.shown(idSync) {
+		return
+	}
+	if !a.configured() {
+		a.changePage(settings, "填写 CPA 地址和插件 Key，保存后即可手动查询。")
+		return
+	}
+	ctx, id, ok := a.request.begin()
+	if !ok {
+		return
+	}
+	a.refresh()
+	cfg, hwnd, mode, provider := a.cfg, a.hwnd, a.page, a.provider
+	answers, done := a.answers, a.done
+	go func() {
+		r := reply{id: id}
+		if mode == prices {
+			r.items, r.err = provider.Fetch(ctx, cfg.ServerURL, cfg.APIKey)
+		} else {
+			r.data, r.err = quotaclient.Query(ctx, cfg.ServerURL, cfg.APIKey)
+		}
+		select {
+		case answers <- r:
+			postMessage.Call(hwnd, wmAppResult, 0, 0)
+		case <-done:
+		}
+	}()
+}
+
+func (a *desktop) collect() {
+	for {
+		select {
+		case r := <-a.answers:
+			// 切页、编辑、隐藏时令原请求失效。旧回复不影响新会话或新的同步请求。
+			if !a.request.finish(r.id) {
+				continue
+			}
+			if a.page == prices {
+				a.catalog = catalog{}
+				if r.err != nil {
+					a.catalog.status = r.err.Error()
+					a.catalog.unavailable = errors.Is(r.err, quotaclient.ErrPricesUnavailable)
+				} else {
+					a.catalog.updated = time.Now()
+					a.catalog.items = r.items
+				}
+				a.catalog.filter(readText(a.handles[idFilter], 256))
+			} else {
+				a.reading = resultReading(r.data.Rows(), r.err)
+			}
+			a.refresh()
+		default:
+			return
+		}
+	}
+}
+
+func (a *desktop) turnPage(page int) {
+	if a.page == prices && a.catalog.detail != 0 {
+		a.stepPrice(page - a.catalog.index)
+		return
+	}
+	if a.page != prices || page < 0 || page >= a.catalog.pages() || a.request.cancel != nil || page == a.catalog.index {
+		return
+	}
+	a.catalog.index = page
+	a.refresh()
+}
+
+func (a *desktop) stepPrice(delta int) {
+	if !a.catalog.canStep(delta) {
+		return
+	}
+	a.catalog.detail += delta
+	a.catalog.index = (a.catalog.detail - 1) / priceRows
+	a.refresh()
+}
+
+func (a *desktop) closePriceDetail() {
+	row := (a.catalog.detail - 1) % priceRows
+	a.catalog.detail = 0
+	a.refresh()
+	a.focus(idPriceRow + row)
+}
+
+func (a *desktop) panelVisible() bool {
+	if a.hwnd == 0 || a.page != overview {
+		return false
+	}
+	visible, _, _ := isWindowVisible.Call(a.hwnd)
+	iconic, _, _ := isIconic.Call(a.hwnd)
+	return visible != 0 && iconic == 0
+}
+
+func (a *desktop) setFollow(on bool) {
+	killTimer.Call(a.hwnd, followTimer)
+	a.tray.hidden = false
+	a.following, a.hostKnown = on, false
+	if !on {
+		showWindow.Call(a.hwnd, swShow)
+		return
+	}
+	if ok, _, _ := setTimer.Call(a.hwnd, followTimer, 2500, 0); ok == 0 {
+		a.failFollow()
+		return
+	}
+	a.pollHost()
+}
+
+func (a *desktop) failFollow() {
+	// 故障降级也保留用户手动收起意图。
+	if a.tray.hidden && a.tray.ready {
+		killTimer.Call(a.hwnd, followTimer)
+		a.following, a.hostKnown = false, false
+	} else {
+		a.setFollow(false)
+	}
+	a.checks[idFollow-idRemember] = false
+	a.note("暂时无法检测 ChatGPT，已改为独立窗口。")
+	a.refresh()
+}
+
+func (a *desktop) pollHost() {
+	running, err := quotafollow.ChatGPTRunning()
+	if err != nil {
+		a.failFollow()
+		return
+	}
+	a.applyHostState(running)
+}
+
+func (a *desktop) applyHostState(running bool) {
+	if a.hostKnown && running == a.lastRunning {
+		return
+	}
+	a.hostKnown, a.lastRunning = true, running
+	if running {
+		if !a.tray.hidden {
+			showWindow.Call(a.hwnd, swShowNoActivate)
+		}
+		a.sample()
+		return
+	}
+	// Explorer 尚未就绪时不把最后的入口也藏起来。
+	if a.tray.ready {
+		showWindow.Call(a.hwnd, swHide)
+	} else if a.tray.wanted {
+		showWindow.Call(a.hwnd, swShowNoActivate)
+	}
+	a.clearRemote()
+	if !a.remembered {
+		a.cfg.APIKey = ""
+	}
+	a.epoch++
+	if !a.floatVisible() {
+		a.sessionBoard = sessionBoard{}
+	}
+	a.inspect = nil
+	a.changePage(overview, "")
+	a.refresh()
+}

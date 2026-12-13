@@ -1,0 +1,266 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/Kingderman/cpa-quota-client/internal/quotaclient"
+)
+
+const (
+	pageWidth    = 844
+	pageHeight   = 566
+	priceRows    = 6
+	panelUpgrade = "此版本的服务端没有可显示的额度，请升级 CPA 额度插件。"
+)
+
+type page int
+
+const (
+	overview page = iota
+	prices
+	settings
+	allPages
+)
+
+// 布局以 96 DPI 为基准。同一份位置同时用于原生控件、自绘和离屏测试。
+type rect struct{ x, y, w, h int }
+
+type panelReading struct {
+	rows    []quotaclient.Row
+	status  string
+	updated time.Time
+}
+
+func resultReading(rows []quotaclient.Row, err error) panelReading {
+	if err != nil {
+		return panelReading{status: err.Error()}
+	}
+	if len(rows) == 0 {
+		return panelReading{status: panelUpgrade}
+	}
+	return panelReading{rows: rows, updated: time.Now()}
+}
+
+// 有 1 档时显示主读数，2～3 档时用整行进度条，4～6 档时排成两列。
+func quotaCell(i, count int) rect {
+	cols := 1
+	if count > 3 {
+		cols = 2
+	}
+	lines := (count + cols - 1) / cols
+	h := 144 / lines
+	return rect{50 + i%cols*388, 366 + (i/cols)*h, 744/cols - (cols-1)*16, h}
+}
+
+// 原样展示服务端的十进制文本，只有进度条宽度需要近似值。
+func barPercent(s string) float64 {
+	v, err := strconv.ParseFloat(strings.TrimSuffix(s, "%"), 64)
+	if err != nil || math.IsNaN(v) {
+		return 0
+	}
+	return min(100, max(0, v))
+}
+
+func metricPercent(n, total int64) (string, float64) {
+	if total <= 0 || n < 0 {
+		return "—", 0
+	}
+	p := float64(n) / float64(total) * 100
+	if p > 999.9 {
+		return ">999", 100
+	}
+	return fmt.Sprintf("%.1f", p), min(100, p)
+}
+
+func tokens(n int64) string {
+	if n >= 1_000_000_000 {
+		return fmt.Sprintf("%.1fB", float64(n)/1e9)
+	}
+	return exactTokens(n)
+}
+
+func exactTokens(n int64) string {
+	s := strconv.FormatInt(n, 10)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
+}
+
+func tpsText(v float64) string {
+	if v <= 0 || v > 3000 || math.IsNaN(v) {
+		return "—"
+	}
+	if v < 0.1 {
+		return "<0.1"
+	}
+	if v >= 1000 {
+		return fmt.Sprintf("%.0f", v)
+	}
+	return fmt.Sprintf("%.1f", v)
+}
+
+func sampleTime(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.Local().Format("01-02 15:04:05")
+}
+
+type catalog struct {
+	items, visible []quotaclient.Price
+	index          int
+	detail         int // 当前筛选结果中的一基序号，0 表示展示价目表。
+	status         string
+	unavailable    bool
+	updated        time.Time
+}
+
+func (c *catalog) filter(term string) {
+	term = strings.ToLower(strings.TrimSpace(term))
+	c.index, c.detail = 0, 0
+	if term == "" {
+		c.visible = c.items
+		return
+	}
+	c.visible = nil
+	for _, item := range c.items {
+		if strings.Contains(strings.ToLower(item.Model), term) {
+			c.visible = append(c.visible, item)
+		}
+	}
+}
+
+func (c catalog) pages() int { return (len(c.visible) + priceRows - 1) / priceRows }
+
+func (c catalog) at(row int) (quotaclient.Price, bool) {
+	i := c.index*priceRows + row
+	if row < 0 || row >= priceRows || i < 0 || i >= len(c.visible) {
+		return quotaclient.Price{}, false
+	}
+	return c.visible[i], true
+}
+
+func (c catalog) selectedPrice() (quotaclient.Price, bool) {
+	if c.detail <= 0 || c.detail > len(c.visible) {
+		return quotaclient.Price{}, false
+	}
+	return c.visible[c.detail-1], true
+}
+
+// 只在同一模型、币种的连续区间内翻档，不能把另一模型当成下一档。
+func (c catalog) canStep(delta int) bool {
+	p, ok := c.selectedPrice()
+	i := c.detail - 1 + delta
+	if !ok || p.ContextMode == "" || (delta != -1 && delta != 1) || i < 0 || i >= len(c.visible) {
+		return false
+	}
+	q := c.visible[i]
+	if p.Model != q.Model || p.Currency != q.Currency || p.ContextMode != q.ContextMode {
+		return false
+	}
+	if delta < 0 {
+		p, q = q, p
+	}
+	return p.MaxContextTokens > 0 && p.MaxContextTokens+1 == q.MinContextTokens
+}
+
+func priceMode(p quotaclient.Price) string {
+	switch p.ContextMode {
+	case "whole":
+		return "整笔计价"
+	case "progressive":
+		return "分段计价"
+	}
+	return "统一计价"
+}
+
+func contextRange(p quotaclient.Price) string {
+	switch {
+	case p.ContextMode == "":
+		return "全部长度"
+	case p.MinContextTokens == 0:
+		return "≤ " + exactTokens(p.MaxContextTokens)
+	case p.MaxContextTokens == 0:
+		return "≥ " + exactTokens(p.MinContextTokens)
+	}
+	return exactTokens(p.MinContextTokens) + " – " + exactTokens(p.MaxContextTokens)
+}
+
+type priceItem struct {
+	label, base, rate, unit string
+}
+
+func priceItems(p quotaclient.Price) [4]priceItem {
+	item := func(label string, micro, milli int64) priceItem {
+		return priceItem{label, quotaclient.FormatPrice(micro), quotaclient.FormatMultiplier(milli), quotaclient.FormatTierPrice(micro, milli)}
+	}
+	return [4]priceItem{
+		item("输入", p.InputMicro, p.InputMilli), item("输出", p.OutputMicro, p.OutputMilli),
+		item("缓存读取", p.CacheReadMicro, p.CacheReadMilli), item("缓存写入", p.CacheCreationMicro, p.CacheCreationMilli),
+	}
+}
+
+func priceBasis(p quotaclient.Price) string {
+	switch p.ContextMode {
+	case "whole":
+		return "单次请求的全部用量按命中的最高档计费。"
+	case "progressive":
+		return "各段按所占上下文长度加权计费，输出也按各段比例分摊。"
+	}
+	return "所有上下文长度均采用相同单价。"
+}
+
+func priceDetails(p quotaclient.Price) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s，%s，上下文长度 %s，每百万 Token（%s）。%s", p.Model, priceMode(p), contextRange(p), p.Currency, priceBasis(p))
+	for _, r := range priceItems(p) {
+		fmt.Fprintf(&b, "%s 基础价 %s，倍率 %s，本档单价 %s。", r.label, r.base, r.rate, r.unit)
+	}
+	return b.String()
+}
+
+// 使用主屏 DPI，并限制初始尺寸，避免小分辨率或超大缩放率下底部控件移出工作区。
+func fitDPI(dpi, width, height int) int {
+	if width <= 0 || height <= 0 {
+		return dpi
+	}
+	return max(1, min(dpi, width*96/pageWidth, height*96/pageHeight))
+}
+
+// queryGate 只在 GUI 消息线程访问。每个真正的点击至多发一个请求；
+// 切页、编辑配置、ChatGPT 退出时取消它，迟到的结果不能覆写新会话。
+type queryGate struct {
+	id     uint64
+	cancel context.CancelFunc
+}
+
+func (q *queryGate) begin() (context.Context, uint64, bool) {
+	if q.cancel != nil {
+		return nil, 0, false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	q.id++
+	q.cancel = cancel
+	return ctx, q.id, true
+}
+
+func (q *queryGate) invalidate() {
+	if q.cancel != nil {
+		q.cancel()
+		q.cancel = nil
+	}
+}
+
+func (q *queryGate) finish(id uint64) bool {
+	if q.cancel == nil || q.id != id {
+		return false
+	}
+	q.invalidate()
+	return true
+}
