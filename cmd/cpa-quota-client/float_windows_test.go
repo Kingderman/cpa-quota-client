@@ -166,6 +166,42 @@ func TestFloatHintEdges(t *testing.T) {
 	}
 }
 
+// 使用实际笔色检查黑、白桌面上的合成结果。不要让玻璃效果洗掉读数、
+// 将深色进度弧和浅色轨道混为一色，或把缺失的 GDI alpha 当作透明笔画。
+func TestFloatGlassContrast(t *testing.T) {
+	linear := func(channel int) float64 {
+		x := float64(channel) / 255
+		if x <= .04045 {
+			return x / 12.92
+		}
+		return math.Pow((x+.055)/1.055, 2.4)
+	}
+	for _, desktop := range []int{0, 255} {
+		for i := 0; i <= 24; i++ {
+			angle := float64(150+10*i) * math.Pi / 180
+			r := float64(floatArcRadius) / floatRadius
+			lens := glassTint(r*math.Cos(angle), r*math.Sin(angle), floatRadius-floatArcRadius, true)
+			luminance := func(ink color) float64 {
+				p := []byte{byte(ink), byte(ink >> 8), byte(ink >> 16), 0}
+				lens.paint(p, 1, 0)
+				if max(p[0], p[1], p[2]) > p[3] {
+					t.Fatalf("未预乘的 BGRA: %v", p)
+				}
+				through := desktop * (255 - int(p[3])) / 255
+				return .2126*linear(int(p[2])+through) + .7152*linear(int(p[1])+through) + .0722*linear(int(p[0])+through)
+			}
+			if contrast := (luminance(floatTrack) + .05) / (luminance(floatAccent) + .05); contrast < 3 {
+				t.Fatalf("进度弧与轨道对比度不足: %.2f", contrast)
+			}
+			for _, ink := range []color{floatInk, floatMuted} {
+				if contrast := (luminance(white) + .05) / (luminance(ink) + .05); contrast < 4.5 {
+					t.Fatalf("读数与衬底对比度不足: %.2f", contrast)
+				}
+			}
+		}
+	}
+}
+
 // 离屏验证使用原生 DIB 和与悬浮窗一致的预乘 alpha，无窗口、无网络和外部设置。
 func TestFloatPreviews(t *testing.T) {
 	dir := os.Getenv("CPA_UI_PREVIEW_DIR")
@@ -182,7 +218,7 @@ func TestFloatPreviews(t *testing.T) {
 		t.Fatal("无法启动 GDI+")
 	}
 	defer stopGraphics.Call(token)
-	for _, dpi := range []int{96, 120, 144} {
+	for _, dpi := range []int{96, 120, 144, 192} {
 		a := newDesktop(dpi)
 		tasks := floatFixtures()
 		tasks[0].ContextUsed, tasks[0].ContextWindow = 55000, 100000
@@ -278,8 +314,16 @@ func (a *desktop) floatImage(t *testing.T, v floatView, hint bool) *image.RGBA {
 		}
 		img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3] = raw[i+2], raw[i+1], raw[i], raw[i+3]
 	}
-	if img.RGBAAt(0, 0).A != 0 || img.RGBAAt(c.width/2, c.height/2).A != 255 {
-		t.Fatal("透明边角或不透明中心处理失败")
+	if img.RGBAAt(0, 0).A != 0 || img.RGBAAt(c.width/2, c.height/2).A < 176 {
+		t.Fatal("透明边角或读数衬底处理失败")
+	}
+	// 采样没有文字和笔画的区域。玻璃应透出桌面底色，但不能将读数一同淡化。
+	x, y := 35, 19
+	if hint {
+		x, y = 158, 46
+	}
+	if a := img.RGBAAt(c.px(x), c.px(y)).A; a < 170 || a > 241 {
+		t.Fatalf("%d DPI 玻璃底色不在半透明范围内，alpha=%d", c.dpi, a)
 	}
 	return img
 }
