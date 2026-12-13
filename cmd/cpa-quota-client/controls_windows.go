@@ -290,7 +290,7 @@ func (a *desktop) syncControls(start, end int) {
 			}
 			continue
 		}
-		if isSessionRow(id) {
+		if isSessionRow(id) || id == idPriceCurrency {
 			r := a.controlBounds(id)
 			x, y := a.px(r.x), a.px(r.y)
 			setWindowPos.Call(a.handles[id], 0, uintptr(x), uintptr(y), uintptr(a.px(r.x+r.w)-x), uintptr(a.px(r.y+r.h)-y), 0x14)
