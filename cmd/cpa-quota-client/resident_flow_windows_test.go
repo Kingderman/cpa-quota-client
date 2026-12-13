@@ -114,15 +114,14 @@ func TestResidentFlow(t *testing.T) {
 	choice, reenter = closeCancel, true
 	sendMessage.Call(h, wmClose, 0, 0)
 	app.intercept(winMsg{Window: h, Message: wmKeyDown, WParam: 27})
-	app.trayCommand(trayExit)
-	if asks != 4 || app.tray.hidden || app.tray.disposed {
-		t.Fatal("标题栏、Esc、托盘退出必须各询问一次并允许取消")
+	if asks != 3 || app.tray.hidden || app.tray.disposed {
+		t.Fatal("标题栏和 Esc 仍应询问并允许取消")
 	}
 	if v, _, _ := sendMessage.Call(h, wmQueryEndSession, 0, 0); v == 0 {
 		t.Fatal("系统询问结束会话不应被阻止")
 	}
 	sendMessage.Call(h, wmEndSession, 0, 0)
-	if asks != 4 || app.tray.disposed {
+	if asks != 3 || app.tray.disposed {
 		t.Fatal("系统取消关机不应退出或弹窗")
 	}
 	if isolated {
@@ -134,7 +133,7 @@ func TestResidentFlow(t *testing.T) {
 	}
 	choice = closeToTray
 	sendMessage.Call(h, 0x0112, 0xf060, 0) // WM_SYSCOMMAND / SC_CLOSE
-	if asks != 5 || !app.tray.hidden || visible(h) || app.shouldSample() {
+	if asks != 4 || !app.tray.hidden || visible(h) || app.shouldSample() {
 		t.Fatal("关闭选择收起后应常驻且暂停采样")
 	}
 	if taskbarCreated == 0 {
@@ -245,14 +244,19 @@ func TestResidentFlow(t *testing.T) {
 		}
 		exerciseFloatRecovery(t)
 	}
-	choice = closeExit
+	choice = closeCancel // 弹窗若意外触发，会取消退出而不是让测试通过。
 	before := asks
 	ctx, _, _ = app.request.begin()
 	f = app.float.hwnd
 	hint := app.float.hint
-	app.trayCommand(trayExit)
-	if asks != before+1 || !app.tray.disposed || removes != 1 || app.float.hwnd != 0 || ctx.Err() == nil {
-		t.Fatal("完全退出应释放悬浮窗、图标和请求")
+	menus := 0
+	app.tray.track = func(uintptr, int32, int32) int {
+		menus++
+		return trayExit
+	}
+	sendMessage.Call(f, 0x0205, 0, 0) // WM_RBUTTONUP：通过悬浮窗的实际菜单入口退出。
+	if menus != 1 || asks != before || !app.tray.disposed || removes != 1 || app.float.hwnd != 0 || ctx.Err() == nil {
+		t.Fatal("悬浮窗菜单直接退出应释放窗口、图标和请求，不应询问")
 	}
 	for _, hwnd := range []uintptr{h, f, hint} {
 		if live, _, _ := user32.NewProc("IsWindow").Call(hwnd); live != 0 {

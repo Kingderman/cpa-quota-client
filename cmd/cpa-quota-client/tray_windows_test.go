@@ -27,6 +27,13 @@ func TestTrayMenuDispatch(t *testing.T) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	a := newDesktop(96)
+	a.hwnd, _, _ = createWindow.Call(0, uintptr(unsafe.Pointer(wide("STATIC"))), 0, 0x80000000, 0, 0, 1, 1, 0, 0, 0, 0)
+	if a.hwnd == 0 {
+		t.Fatal("无法创建独立测试窗")
+	}
+	defer destroyWindow.Call(a.hwnd)
+	isWindow := user32.NewProc("IsWindow")
+	live := func() bool { v, _, _ := isWindow.Call(a.hwnd); return v != 0 }
 	a.tray.ready, a.tray.modern = true, true
 	menus, asks := 0, 0
 	a.tray.ask = func() closeChoice { asks++; return closeCancel }
@@ -40,12 +47,15 @@ func TestTrayMenuDispatch(t *testing.T) {
 		if menus == 2 {
 			want = "关闭悬浮窗"
 		}
-		for id, label := range map[uintptr]string{trayOpen: "显示主窗口", trayToggleFloat: want, trayExit: "退出程序…"} {
+		for id, label := range map[uintptr]string{trayOpen: "显示主窗口", trayToggleFloat: want, trayExit: "退出应用"} {
 			var buffer [64]uint16
 			n, _, _ := getString.Call(menu, id, uintptr(unsafe.Pointer(&buffer[0])), uintptr(len(buffer)), 0)
 			if n == 0 || windows.UTF16ToString(buffer[:]) != label {
 				t.Fatalf("托盘菜单项 %d 文字错误", id)
 			}
+		}
+		if menus == 1 {
+			return 0 // 取消弹出菜单不关闭窗口。
 		}
 		return trayExit
 	}
@@ -53,15 +63,15 @@ func TestTrayMenuDispatch(t *testing.T) {
 	a.trayEvent(pos, (trayID+1)<<16|0x7b)
 	a.trayEvent(pos, trayID<<16|0x205)
 	a.trayEvent(pos, trayID<<16|0x7b)
-	if menus != 1 || asks != 1 || a.tray.menu || a.tray.asking {
+	if menus != 1 || asks != 0 || !live() || a.tray.menu || a.tray.asking {
 		t.Fatal("V4 事件分发或取消恢复错误")
 	}
 	a.float = floatWindow{hwnd: 1, shown: true} // 只影响标签，不向此句柄发送消息。
 	a.tray.modern = false
 	a.trayEvent(trayID, 0x7b)
 	a.trayEvent(trayID, 0x205)
-	if menus != 2 || asks != 2 || a.tray.menu || a.tray.asking {
-		t.Fatal("兼容右键分发错误")
+	if menus != 2 || asks != 0 || live() || a.tray.menu || a.tray.asking {
+		t.Fatal("右键菜单退出应直接销毁窗口、不触发询问")
 	}
 }
 

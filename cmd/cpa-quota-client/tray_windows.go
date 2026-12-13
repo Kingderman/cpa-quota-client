@@ -215,10 +215,6 @@ func (a *desktop) trayMenuAt(x, y int32) {
 		return
 	}
 	defer trayDestroyMenu.Call(menu)
-	exitLabel := "退出程序…"
-	if a.tray.hasCloseDefault() {
-		exitLabel = "完全退出"
-	}
 	for _, item := range []struct {
 		id    int
 		label string
@@ -226,7 +222,7 @@ func (a *desktop) trayMenuAt(x, y int32) {
 		{trayOpen, "显示主窗口"},
 		{trayToggleFloat, a.label(idFloat)},
 		{0, ""},
-		{trayExit, exitLabel},
+		{trayExit, "退出应用"},
 	} {
 		flags := uintptr(0)
 		if item.id == 0 {
@@ -262,12 +258,8 @@ func (a *desktop) trayCommand(id int) {
 	case trayToggleFloat:
 		a.setFloatVisible(!a.floatVisible())
 	case trayExit:
-		// 即使主窗口默认收起，托盘仍有明确的完全退出入口。
-		if a.tray.hasCloseDefault() {
-			destroyWindow.Call(a.hwnd)
-			return
-		}
-		a.requestClose()
+		// 悬浮窗和托盘共享菜单。显式退出不使用主窗口的关闭偏好。
+		destroyWindow.Call(a.hwnd)
 	}
 }
 
