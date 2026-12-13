@@ -76,6 +76,36 @@ func exerciseTierPrices(t *testing.T) {
 		t.Fatal("统一计价不应显示切换档位按钮")
 	}
 	click(idPrices)
+
+	// 换算只影响显示，保留筛选、当前档位、翻档范围和同步原值。
+	original := append([]quotaclient.Price(nil), app.catalog.items...)
+	setText(app.handles[idFilter], "large")
+	check(idPriceCurrency, "切换人民币")
+	click(idPriceCurrency)
+	check(idPriceCurrency, "显示原币种")
+	check(idPriceRow+1, "CNY", "固定汇率 ×7", "基础价 35.00", "倍率 1.5×", "本档单价 52.50")
+	click(idPriceRow + 1)
+	check(idPriceInfo, "200,001 – 500,000", "本档单价 52.50")
+	click(idPriceCurrency)
+	check(idPriceInfo, "USD", "200,001 – 500,000", "本档单价 7.50")
+	click(idTierNext)
+	check(idPriceInfo, "≥ 500,001", "本档单价 10.00")
+	click(idPriceBack)
+	if readText(app.handles[idFilter], 32) != "large" || len(app.catalog.visible) != 3 {
+		t.Fatal("换算不应清除筛选")
+	}
+	setText(app.handles[idFilter], "")
+	click(idPriceCurrency)
+	check(idPriceRow+4, "CNY", "本档单价 18.00")
+	if cny := readText(app.handles[idPriceRow+4], 1024); strings.Contains(cny, "固定汇率") {
+		t.Fatal("不应对原始人民币报价再次换算")
+	}
+	click(idPriceCurrency)
+	for i, got := range app.catalog.items {
+		if got != original[i] {
+			t.Fatal("换算不应改写原始报价")
+		}
+	}
 }
 
 func (a *desktop) previewPriceTiers(t *testing.T, dir string) {
@@ -109,6 +139,11 @@ func (a *desktop) previewPriceTiers(t *testing.T, dir string) {
 	a.catalog.items = prices
 	a.catalog.filter("")
 	a.preview(t, dir, "catalog-tiers")
+	a.showRMB = true
+	a.preview(t, dir, "catalog-tiers-rmb")
+	a.catalog.detail = 3
+	a.preview(t, dir, "tier-details-rmb")
+	a.showRMB = false
 	for _, test := range []struct {
 		detail int
 		name   string

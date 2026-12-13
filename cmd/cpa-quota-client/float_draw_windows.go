@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"math"
 	"strconv"
-	"unsafe"
 
 	"github.com/Kingderman/cpa-quota-client/internal/codexstats"
 )
@@ -19,9 +18,12 @@ const (
 	hintInset            = 10
 	hintWidth            = 316
 	hintHeight           = 188
-	floatInk       color = 0x141519
-	floatMuted     color = 0x60646f
-	floatFace      color = 0xf5f5f7
+	floatInk       color = 0x091f34
+	floatMuted     color = 0x3f5365
+	floatAccent    color = 0x004d50
+	floatQuiet     color = 0x8298a4
+	floatTrack     color = 0xb8ced4
+	floatDivider   color = 0xbcd2d9
 )
 
 type floatView struct {
@@ -111,12 +113,12 @@ var (
 
 func (c *canvas) cacheDot(x, y int, fraction float64, ink color) {
 	if fraction < 0 {
-		c.dot(x, y, 2, 0xc8cbd1)
+		c.dot(x, y, 2, floatQuiet)
 		return
 	}
 	c.dot(x, y, 3, ink)
 	if fraction < 1 {
-		c.dot(x, y, 2, floatFace)
+		c.dot(x, y, 2, white)
 		if fraction > 0 {
 			fill := int(math.Round(fraction * float64(c.px(4))))
 			floatClip.Call(c.g(), uintptr(c.x(x-2)), uintptr(c.y(y-3)), uintptr(fill), uintptr(c.px(6)), 0)
@@ -136,18 +138,18 @@ func (v floatView) centerTPS() string {
 }
 
 func (c *canvas) drawFloat(v floatView) {
-	c.box(rect{0, 0, floatWidth, floatHeight}, 0, floatFace)
-	mark := floatInk
+	c.box(rect{0, 0, floatWidth, floatHeight}, 0, white)
+	ink, mark := floatInk, floatAccent
 	if v.count == 0 {
-		mark = floatMuted
+		ink, mark = floatMuted, floatMuted
 	}
 	sweep, dots := v.gauge()
 	if sweep < 0 {
 		for i := 0; i < 12; i++ {
-			c.arc(floatCenter, floatCenter, floatArcRadius, float64(155+i*20), 10, 2, 0xd0d2d8)
+			c.arc(floatCenter, floatCenter, floatArcRadius, float64(155+i*20), 10, 2, floatQuiet)
 		}
 	} else {
-		c.arc(floatCenter, floatCenter, floatArcRadius, 150, 240, 3.2, 0xd6d8de)
+		c.arc(floatCenter, floatCenter, floatArcRadius, 150, 240, 3.2, floatTrack)
 		if sweep > 0 {
 			c.arc(floatCenter, floatCenter, floatArcRadius, 150, sweep, 3.2, mark)
 		}
@@ -161,15 +163,15 @@ func (c *canvas) drawFloat(v floatView) {
 	for size < -12 && c.widthOf(value, size, true) > 35 {
 		size++
 	}
-	c.number(rect{16, 20, 38, 30}, value, size, mark, center)
-	c.floatAlpha(floatRadius, floatInset)
+	c.number(rect{16, 20, 38, 30}, value, size, ink, center)
+	c.floatGlass(floatRadius, floatInset)
 }
 
 func (c *canvas) drawFloatHint(v floatView) {
-	c.box(rect{0, 0, hintWidth, hintHeight}, 0, floatFace)
+	c.box(rect{0, 0, hintWidth, hintHeight}, 0, white)
 	status, rightColor := v.status, floatMuted
 	if v.count > 0 {
-		rightColor = green
+		rightColor = floatAccent
 	}
 	if v.count > 1 {
 		status = fmt.Sprintf("%d / %d", v.index+1, v.count)
@@ -181,7 +183,7 @@ func (c *canvas) drawFloatHint(v floatView) {
 		c.number(rect{44 + nameW, 19, 76, 28}, "#"+v.id, 12, floatMuted, left)
 	}
 	c.text(rect{240, 19, 49, 28}, status, 12, rightColor, right)
-	c.box(rect{26, 52, 262, 1}, 0, 0xd9dbe1)
+	c.box(rect{26, 52, 262, 1}, 0, floatDivider)
 	s := v.snapshot
 	detail := [3]string{"等待用量记录", "等待回复完成", "等待输入记录"}
 	values := [3]string{"—", v.speed, "—"}
@@ -210,45 +212,7 @@ func (c *canvas) drawFloatHint(v floatView) {
 	if v.id != "" && v.count == 0 {
 		note = "最近完成  ·  " + v.completed
 	}
-	c.box(rect{26, 144, 262, 1}, 0, 0xd9dbe1)
+	c.box(rect{26, 144, 262, 1}, 0, floatDivider)
 	c.text(rect{24, 146, 268, 28}, note, 12, floatMuted, center)
-	c.floatAlpha(18, hintInset)
-}
-
-// GDI 对文字写入后的 alpha 不做保证。内容区强制不透明；边缘按圆角
-// 距离计算像素覆盖与柔和投影，输出 UpdateLayeredWindow 所需的预乘 BGRA。
-func (c *canvas) floatAlpha(corner, margin int) {
-	c.finishGraphics()
-	floatFlush.Call()
-	pixels := unsafe.Slice((*byte)(c.pixels), c.width*c.height*4)
-	scale := float64(c.dpi) / 96
-	shadowScale := scale * float64(margin) / 10
-	radius := float64(c.px(2*corner)) / 2
-	inset := float64(c.px(margin))
-	cx, cy := float64(c.width)/2, float64(c.height)/2
-	// 125% 时含阴影的 70 DIP 为 88 px，圆面 60 DIP 为 75 px，边距均分至半像素。
-	if c.width == c.height {
-		inset = cx - radius
-	}
-	for y := 0; y < c.height; y++ {
-		dy := math.Max(0, math.Abs(float64(y)+.5-cy)-(cy-inset-radius))
-		shadowY := math.Max(0, math.Abs(float64(y)+.5-cy-2*shadowScale)-(cy-inset-radius))
-		for x := 0; x < c.width; x++ {
-			k := (y*c.width + x) * 4
-			dx := max(0, math.Abs(float64(x)+.5-cx)-(cx-inset-radius))
-			d := math.Sqrt(dx*dx+dy*dy) - radius
-			if d <= -scale-0.5 {
-				pixels[k+3] = 255
-				continue
-			}
-			face := min(1., max(0., .5-d))
-			stroke := max(0., min(1., d+scale+.5))
-			shadow := max(0., math.Sqrt(dx*dx+shadowY*shadowY)-radius) / shadowScale
-			alpha := face + (1-face)*.19*math.Exp(-shadow*shadow/26)
-			for i := 0; i < 3; i++ {
-				pixels[k+i] = byte((float64(pixels[k+i])-stroke*36)*face + .5)
-			}
-			pixels[k+3] = byte(255*alpha + .5)
-		}
-	}
+	c.floatGlass(18, hintInset)
 }

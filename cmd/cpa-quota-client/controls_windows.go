@@ -28,6 +28,7 @@ const (
 	idFloat
 	idSync
 	idFilter
+	idPriceCurrency
 	idPrev
 	idNext
 	idPriceBack
@@ -74,7 +75,8 @@ var controls = func() [idEnd]control {
 		idFloat:         {allPages, action, "打开悬浮窗", rect{394, 16, 118, 36}},
 		idQuery:         {overview, action, "查询额度", rect{666, 304, 128, 38}},
 		idSync:          {prices, action, "同步价格", rect{688, 96, 130, 38}},
-		idFilter:        {prices, edit, "", rect{452, 104, 208, 22}},
+		idFilter:        {prices, edit, "", rect{485, 104, 175, 22}},
+		idPriceCurrency: {prices, action, "切换人民币", rect{326, 96, 111, 38}},
 		idPrev:          {prices, action, "上一页", rect{620, 486, 80, 32}},
 		idNext:          {prices, action, "下一页", rect{713, 486, 80, 32}},
 		idPriceBack:     {prices, action, "返回价目表", rect{26, 86, 107, 36}},
@@ -124,7 +126,7 @@ func (a *desktop) shown(id int) bool {
 	}
 	if spec.page == prices {
 		if p, ok := a.catalog.selectedPrice(); ok {
-			return id == idPriceBack || id == idPriceInfo || (p.ContextMode != "" && (id == idTierPrev || id == idTierNext))
+			return id == idPriceBack || id == idPriceInfo || id == idPriceCurrency || (p.ContextMode != "" && (id == idTierPrev || id == idTierNext))
 		}
 		if id >= idPriceBack && id <= idPriceInfo {
 			return false
@@ -214,14 +216,16 @@ func (a *desktop) label(id int) string {
 			state = "开启"
 		}
 		return controls[id].label + "，" + state
+	case id == idPriceCurrency && a.showRMB:
+		return "显示原币种"
 	case id == idPriceInfo:
 		if p, ok := a.catalog.selectedPrice(); ok {
-			return priceDetails(p)
+			return priceDetails(p, a.showRMB)
 		}
 		return ""
 	case id >= idPriceRow:
 		if p, ok := a.catalog.at(id - idPriceRow); ok {
-			return priceDetails(p)
+			return priceDetails(p, a.showRMB)
 		}
 		return ""
 	case id == idQuota:
@@ -286,7 +290,7 @@ func (a *desktop) syncControls(start, end int) {
 			}
 			continue
 		}
-		if isSessionRow(id) {
+		if isSessionRow(id) || id == idPriceCurrency {
 			r := a.controlBounds(id)
 			x, y := a.px(r.x), a.px(r.y)
 			setWindowPos.Call(a.handles[id], 0, uintptr(x), uintptr(y), uintptr(a.px(r.x+r.w)-x), uintptr(a.px(r.y+r.h)-y), 0x14)

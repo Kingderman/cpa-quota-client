@@ -151,7 +151,7 @@ func (c *canvas) drawControl(id int, pressed, focused bool) {
 		c.text(rect{b.x + 39, b.y, b.w - 42, b.h}, controls[id].label, -14, fg, left)
 	default:
 		bg := white
-		if id == idSync || id == idPriceBack || id == idTierPrev || id == idTierNext {
+		if id == idSync || id == idPriceCurrency || id == idPriceBack || id == idTierPrev || id == idTierNext {
 			bg = backdrop
 		}
 		c.box(b, 0, bg)

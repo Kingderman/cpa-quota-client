@@ -96,7 +96,21 @@ func FormatTierPrice(micro, milli int64) string {
 	if milli == 0 || milli == baseMilli {
 		return FormatPrice(micro)
 	}
+	return formatScaledTierPrice(micro, milli, 1)
+}
+
+// FormatUSDPriceInCNY is display-only. Apply the fixed 7:1 conversion to the exact
+// micro × milli product, not to an already-rounded decimal or to an int64 amount.
+func FormatUSDPriceInCNY(micro, milli int64) string {
+	if milli == 0 {
+		milli = baseMilli
+	}
+	return formatScaledTierPrice(micro, milli, 7)
+}
+
+func formatScaledTierPrice(micro, milli, scale int64) string {
 	product := new(big.Int).Mul(big.NewInt(micro), big.NewInt(milli))
+	product.Mul(product, big.NewInt(scale))
 	s := fmt.Sprintf("%010d", product)
 	point := len(s) - 9
 	return s[:point] + "." + s[point:point+2] + strings.TrimRight(s[point+2:], "0")

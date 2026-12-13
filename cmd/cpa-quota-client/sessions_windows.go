@@ -220,6 +220,9 @@ func isSessionRow(id int) bool { return id >= idSessionRow && id < idSessionRow+
 
 func (a *desktop) controlBounds(id int) rect {
 	b := controls[id].bounds
+	if id == idPriceCurrency && a.catalog.detail != 0 {
+		b.y, b.h = 86, 36
+	}
 	if isSessionRow(id) {
 		total, minRows := 124, 2
 		if a.fullList() {

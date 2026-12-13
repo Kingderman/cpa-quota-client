@@ -83,7 +83,7 @@ func TestPricePaginationAndFiltering(t *testing.T) {
 	}
 	c.index = 1
 	item, ok := c.at(0)
-	if !ok || item != p || !strings.Contains(priceDetails(item), "9223372036854.775807") || !strings.Contains(priceDetails(item), p.Model) {
+	if !ok || item != p || !strings.Contains(priceDetails(item, false), "9223372036854.775807") || !strings.Contains(priceDetails(item, false), p.Model) {
 		t.Fatal("末页价格精度或模型名丢失")
 	}
 	if _, ok := c.at(1); ok {
@@ -126,7 +126,7 @@ func TestPriceTierNavigationAndExactBounds(t *testing.T) {
 	}
 	p := quotaclient.Price{Model: "max-tier", Currency: "USD", ContextMode: "progressive", MinContextTokens: 9007199254740990, MaxContextTokens: 9007199254740991, InputMicro: math.MaxInt64, InputMilli: 999999, CacheReadMicro: 1, CacheReadMilli: 1}
 	for _, term := range []string{"9,007,199,254,740,990 – 9,007,199,254,740,991", "0.000000001", "9223362813482738.952224193", "999.999×"} {
-		if !strings.Contains(priceDetails(p), term) {
+		if !strings.Contains(priceDetails(p, false), term) {
 			t.Fatalf("价格详情缺失精确值 %q", term)
 		}
 	}
