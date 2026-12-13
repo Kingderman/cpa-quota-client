@@ -125,7 +125,7 @@ func (c *catalog) filter(term string) {
 	term = strings.ToLower(strings.TrimSpace(term))
 	c.index, c.detail = 0, 0
 	if term == "" {
-		c.visible = c.items
+		c.visible = groupPriceModels(c.items)
 		return
 	}
 	c.visible = nil
@@ -134,6 +134,7 @@ func (c *catalog) filter(term string) {
 			c.visible = append(c.visible, item)
 		}
 	}
+	c.visible = groupPriceModels(c.visible)
 }
 
 func (c catalog) pages() int { return (len(c.visible) + priceRows - 1) / priceRows }

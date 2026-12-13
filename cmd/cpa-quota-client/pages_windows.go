@@ -71,18 +71,24 @@ func (c *canvas) drawPriceRow(row int, b rect, hot bool) {
 	if !ok {
 		return
 	}
-	bg := white
+	g := c.catalog.modelSpan(row)
+	c.box(b, 0, white)
 	if hot {
-		bg = 0xf0f8f6
+		highlight := b
+		if g.first != g.last {
+			highlight.x = priceCells[1].x
+			highlight.w = b.x + b.w - highlight.x
+		}
+		c.box(highlight, 0, 0xf0f8f6)
 	}
-	c.box(b, 0, bg)
 	if row != 0 {
-		c.box(rect{49, b.y, 746, 1}, 0, pale)
+		x := 49
+		if row > g.first {
+			x = priceCells[1].x
+		}
+		c.box(rect{x, b.y, 795 - x, 1}, 0, pale)
 	}
-	tone := priceTone(p)
-	c.text(rect{46, b.y + 2, 144, 23}, p.Model, -14, ink, left)
-	c.dot(50, b.y+33, 3, tone)
-	c.text(rect{59, b.y + 21, 120, 22}, priceMode(p), 12, tone, left)
+	c.drawModelCell(row, b, p, g)
 	r := priceCells[1]
 	interval := contextRange(p)
 	if p.ContextMode == "" {
