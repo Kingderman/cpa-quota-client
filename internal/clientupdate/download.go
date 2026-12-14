@@ -25,17 +25,29 @@ var errStage = errors.New("无法写入更新文件，旧版未修改")
 // Download creates dest exclusively, only after checking the archive against the
 // pinned release and validating its Windows executable. Returns the EXE digest.
 func Download(ctx context.Context, release *Release, dest string) ([32]byte, error) {
-	return publicGitHub.download(ctx, release, dest)
+	return publicReleases.download(ctx, release, dest)
 }
 
-func (g githubClient) download(ctx context.Context, release *Release, dest string) ([32]byte, error) {
+func (g releaseClient) download(ctx context.Context, release *Release, dest string) ([32]byte, error) {
 	var empty [32]byte
-	if release == nil || release.size <= 0 || release.size > maxArchive || release.url != assetURL(release.Tag) {
+	if release == nil || release.size < 0 || release.size > maxArchive {
+		return empty, errRelease
+	}
+	switch release.source {
+	case GitHub:
+		if release.size == 0 || release.url != assetURL(release.Tag) {
+			return empty, errRelease
+		}
+	case Gitee:
+		if release.url != giteeAssetURL(release.Tag, assetName) {
+			return empty, errRelease
+		}
+	default:
 		return empty, errRelease
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	data, err := g.fetch(ctx, release.url, release.size)
+	data, err := g.fetch(ctx, release.source, release.url, assetName, release.size)
 	if err != nil {
 		return empty, err
 	}

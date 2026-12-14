@@ -25,7 +25,7 @@ function Resolve-QuotaClientVersion([string]$Project, [string]$Requested) {
         $Requested = $stable[0].Substring(1)
     }
     if ($Requested -cnotmatch $pattern) {
-        throw '版本须为 2 至 4 段十进制数字，不带 v、前导零或预发布后缀，例如 -Version 0.1.1。'
+        throw '版本须为 2 至 4 段十进制数字，不带 v、前导零或预发布后缀，例如 -Version 0.1.4。'
     }
     foreach ($field in $Requested.Split('.')) {
         if ([int]$field -gt 65535) { throw '每段版本号须在 0 至 65535 之间。' }
@@ -156,7 +156,7 @@ function New-QuotaClientZip([string]$Path, [Collections.IDictionary]$Files) {
 
 function Write-QuotaClientChecksum([string]$ZipPath, [string]$Path) {
     $name = [IO.Path]::GetFileName($ZipPath)
-    # 校验文件与 ZIP 并列，供手动核对。客户端更新另以 GitHub Release 资产摘要为准。
+    # 与 ZIP 并列发布。Gitee 更新必须读取此文件，GitHub 更新仍以其 API 资产摘要为准。
     $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $ZipPath).Hash.ToLowerInvariant()
     [IO.File]::WriteAllText($Path, "$hash  $name`n", [Text.Encoding]::ASCII)
 }

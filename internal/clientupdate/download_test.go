@@ -100,6 +100,7 @@ func TestLocalReleasePackage(t *testing.T) {
 		current = "0.1.1"
 	}
 	exerciseStaging(t, read(clientEXE), read(assetName), tag, current)
+	exerciseGitee(t, read(clientEXE), read(assetName), string(read(checksumName)), tag, current)
 }
 
 func exerciseStaging(t *testing.T, exe, archive []byte, tag, current string) {
@@ -108,7 +109,7 @@ func exerciseStaging(t *testing.T, exe, archive []byte, tag, current string) {
 	asset := assetURL(tag)
 	const cdn = "https://release-assets.githubusercontent.com/asset?signature=PRIVATE"
 	calls := 0
-	g := githubClient{mockTransport(func(req *http.Request) (*http.Response, error) {
+	g := releaseClient{transport: mockTransport(func(req *http.Request) (*http.Response, error) {
 		calls++
 		switch req.URL.String() {
 		case latestAPI:
@@ -127,7 +128,7 @@ func exerciseStaging(t *testing.T, exe, archive []byte, tag, current string) {
 			return nil, nil
 		}
 	})}
-	r, err := g.check(t.Context(), current)
+	r, err := g.check(t.Context(), current, GitHub)
 	if err != nil || r == nil || r.Tag != tag {
 		t.Fatalf("check: %v", err)
 	}
@@ -157,7 +158,7 @@ func exerciseStaging(t *testing.T, exe, archive []byte, tag, current string) {
 
 func TestInvalidDownloadDoesNotStage(t *testing.T) {
 	archive := testZIP(t, testEntry{clientEXE, testGUI(t), 0755})
-	valid := Release{Tag: "v0.2", url: assetURL("v0.2"), size: int64(len(archive)), digest: sha256.Sum256(archive)}
+	valid := Release{source: GitHub, Tag: "v0.2", url: assetURL("v0.2"), size: int64(len(archive)), digest: sha256.Sum256(archive)}
 	for _, variant := range []string{"digest", "short body", "long body", "tag changed", "size", "not ZIP", "offline", "cancelled"} {
 		t.Run(variant, func(t *testing.T) {
 			r := valid
@@ -181,7 +182,7 @@ func TestInvalidDownloadDoesNotStage(t *testing.T) {
 			case "cancelled":
 				cancel()
 			}
-			g := githubClient{mockTransport(func(req *http.Request) (*http.Response, error) {
+			g := releaseClient{transport: mockTransport(func(req *http.Request) (*http.Response, error) {
 				if variant == "tag changed" {
 					t.Fatal("retrieved a modified release")
 				}

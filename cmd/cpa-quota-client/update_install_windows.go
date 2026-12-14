@@ -375,7 +375,7 @@ func showUpdateBackup(backup string, oldDigest [sha256.Size]byte) {
 	if digest, err := hashUpdateFile(backup, io.Discard); err == nil && digest == oldDigest {
 		popup("无法自动恢复。请退出额度助手，将以下备份复制回程序目录，并改名为 cpa-quota-client.exe：\n" + backup)
 	} else {
-		popup("无法验证旧版备份。请勿运行暂存文件，请从 GitHub Releases 手动下载。\n" + clientupdate.ReleasePage)
+		popup("无法验证旧版备份。请勿运行暂存文件，请从 GitHub 或 Gitee 的正式发行版手动下载。\n" + clientupdate.ReleasePage + "\n" + clientupdate.GiteeReleasePage)
 	}
 }
 

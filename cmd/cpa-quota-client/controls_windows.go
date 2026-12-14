@@ -49,6 +49,8 @@ const (
 	idBack
 	idSave
 	idUpdateStatus
+	idUpdateGitHub
+	idUpdateGitee
 	idCheckUpdate
 	idQuery
 	idQuotaPercent
@@ -106,7 +108,9 @@ var controls = func() [idEnd]control {
 		idCloseExit:      {settings, action, "完全退出", rect{695, 359, 98, 36}},
 		idBack:           {settings, action, "取消", rect{572, 445, 96, 39}},
 		idSave:           {settings, action, "保存设置", rect{678, 445, 116, 39}},
-		idUpdateStatus:   {settings, readout, "版本与更新状态", rect{26, 521, 660, 40}},
+		idUpdateStatus:   {settings, readout, "版本与更新状态", rect{26, 521, 388, 40}},
+		idUpdateGitHub:   {settings, action, updateSources[0].Label(), rect{480, 523, 80, 36}},
+		idUpdateGitee:    {settings, action, updateSources[1].Label(), rect{560, 523, 122, 36}},
 		idCheckUpdate:    {settings, action, "检查更新", rect{700, 523, 118, 36}},
 		idStats:          {overview, action, "上下文占用", rect{26, 124, 254, 150}},
 		idSpeed:          {overview, action, "输出速度", rect{295, 124, 254, 150}},
@@ -208,7 +212,7 @@ func (a *desktop) enabled(id int) bool {
 		return a.catalog.canStep(-1)
 	case idTierNext:
 		return a.catalog.canStep(1)
-	case idCheckUpdate:
+	case idCheckUpdate, idUpdateGitHub, idUpdateGitee:
 		return !a.updateBusy()
 	case idStartup:
 		return a.startupKnown
@@ -225,6 +229,12 @@ func (a *desktop) label(id int) string {
 	case id == idUpdateStatus:
 		version, status := a.updateCaption()
 		return version + "，" + status
+	case id == idUpdateGitHub || id == idUpdateGitee:
+		state := "未选中"
+		if a.updateSource == updateSources[id-idUpdateGitHub] {
+			state = "已选中"
+		}
+		return "更新源，" + controls[id].label + "，" + state
 	case id == idCheckUpdate && a.updateBusy():
 		return "请稍候…"
 	case id == idQuotaPercent || id == idQuotaAmount:
@@ -437,8 +447,11 @@ func (a *desktop) intercept(m winMsg) bool {
 		if a.motion != nil && m.WParam != 27 && m.WParam != 13 && m.WParam != 32 {
 			a.stopMetricMotion()
 		}
-		if a.page == settings && a.stepCloseChoice(a.fromHandle(m.Window), m.WParam) {
-			return true
+		if a.page == settings {
+			id := a.fromHandle(m.Window)
+			if a.stepCloseChoice(id, m.WParam) || a.stepUpdateSource(id, m.WParam) {
+				return true
+			}
 		}
 		if a.shown(idTrend) && a.moveCursor(m.WParam) {
 			return true
