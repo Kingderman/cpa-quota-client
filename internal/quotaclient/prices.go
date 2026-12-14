@@ -36,6 +36,7 @@ type Price struct {
 	Model, Currency                    string
 	InputMicro, OutputMicro            int64
 	CacheReadMicro, CacheCreationMicro int64
+	Original                           *OriginalPrice // 服务端未返回原价时只展示现价。
 	Discount                           *PriceDiscount // 旧版接口不提供折扣信息，不能当作无折扣。
 	ContextMode                        string
 	MinContextTokens, MaxContextTokens int64
@@ -131,6 +132,7 @@ func readPrice(d *json.Decoder) ([]Price, error) {
 	p := Price{InputMicro: -1, OutputMicro: -1, CacheReadMicro: -1, CacheCreationMicro: -1}
 	var mode *string
 	var tiers []priceTier
+	var originalSeen bool
 	fields := map[string]any{
 		"model": &p.Model, "currency": &p.Currency,
 		"input_micro": &p.InputMicro, "output_micro": &p.OutputMicro,
@@ -143,6 +145,15 @@ func readPrice(d *json.Decoder) ([]Price, error) {
 			return nil, errPricesReply
 		}
 		switch name {
+		case "original":
+			if originalSeen { // null 也算已出现，不能被同名字段覆盖。
+				return nil, errPricesReply
+			}
+			originalSeen = true
+			p.Original, err = readOriginalPrice(d)
+			if err != nil {
+				return nil, err
+			}
 		case "discount":
 			if p.Discount != nil {
 				return nil, errPricesReply
