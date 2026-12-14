@@ -29,13 +29,14 @@ var (
 	priceCredential = regexp.MustCompile(`(?:^|[^\pL\pN])(?:sk-|cum-|bearer +|(?:authorization|x-api-key|api[_-]key) *:)`)
 )
 
-// Price 对应价目表的一行。四类基础单价均为每百万 Token 的原币种微单位。
+// Price 对应价目表的一行。四类基础单价均为每百万 Token 的原币种微单位，已含服务端折扣。
 // 统一报价的 ContextMode 为空，区间、倍率取零值。阶梯报价包含基础档，
 // 每档上下界都包含在内，MaxContextTokens 为零表示无上限。
 type Price struct {
 	Model, Currency                    string
 	InputMicro, OutputMicro            int64
 	CacheReadMicro, CacheCreationMicro int64
+	Discount                           *PriceDiscount // 旧版接口不提供折扣信息，不能当作无折扣。
 	ContextMode                        string
 	MinContextTokens, MaxContextTokens int64
 	InputMilli, OutputMilli            int64
@@ -142,6 +143,14 @@ func readPrice(d *json.Decoder) ([]Price, error) {
 			return nil, errPricesReply
 		}
 		switch name {
+		case "discount":
+			if p.Discount != nil {
+				return nil, errPricesReply
+			}
+			p.Discount, err = readPriceDiscount(d)
+			if err != nil {
+				return nil, err
+			}
 		case "context_mode":
 			if mode != nil || d.Decode(&mode) != nil || mode == nil {
 				return nil, errPricesReply

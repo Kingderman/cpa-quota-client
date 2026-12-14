@@ -8,6 +8,8 @@ Windows 客户端可解析统一报价和按输入上下文计价的阶梯报价
 
 沿用[额度查询](client-quota.md)的 CPA 基础地址、反向代理前缀和插件 Key。客户端只在用户主动同步时请求，凭据只放在 `Authorization: Bearer cum-…` 请求头。请求不含查询参数、模型输入或本地 Codex 数据。无需宿主管理密钥。
 
+仅价目表请求携带 `X-CPA-Include-Discounts: 1`。支持此扩展的服务器会在报价中附带折扣信息。旧服务器可以忽略该请求头；客户端不会为获取原价再请求一次。
+
 非本机连接须使用 HTTPS。客户端不跟随重定向，不自动轮询，不把价格写到磁盘。请求和响应都应使用 `Cache-Control: no-store`。
 
 ## 成功响应
@@ -32,6 +34,7 @@ Windows 客户端可解析统一报价和按输入上下文计价的阶梯报价
       "output_micro": 10000000,
       "cache_read_micro": 125000,
       "cache_creation_micro": 250000,
+      "discount": {"global_bps": 8000, "model_bps": 9000},
       "context_mode": "progressive",
       "context_tiers": [
         {
@@ -56,7 +59,17 @@ Windows 客户端可解析统一报价和按输入上下文计价的阶梯报价
 
 四项基础单价均按**每百万 Token**计算，单位为指定币种的百万分之一。例如 `cache_read_micro: 125000` 表示每百万个缓存读取 Token 收取 0.125 USD。每个类别的档内标称单价等于对应的基础微单位价格乘以千分倍率再除以十亿。客户端使用整数计算，保留最少 2 位、最多 9 位小数，不提前舍入。
 
-价目表和档位详情默认展示原币种。点击「切换人民币」后，美元报价的基础价和档内标称单价在客户端按 **1 USD = 7 CNY** 换算，显示为 CNY*；原始人民币报价仍为 CNY，不再乘 7。倍率不变。切换无需联网，适用于本次运行，不写入设置，也不改变服务端报价、额度或结算。
+## 折扣与原价
+
+模型列表显示当前折扣，具体金额在详情查看。可选的 `discount` 对象只含两个必填整数 `global_bps` 和 `model_bps`，范围均为 0 至 10000。每个值表示**应付比例**，两者相乘再除以一亿。例如 8000 与 9000 叠加后为 7.2 折。缺少 `discount` 表示服务器没有提供折扣信息，不代表原价或免费。
+
+四项 `*_micro` 已是服务端按类别向上取整的**现价**。客户端只应用对应的阶梯倍率，不会再次打折。接口没有返回原价。设现价为 c、合并应付比例为 r，当 0 < r < 1 且 c > 0 时，原价微单位应为区间 `((c−1)/r, c/r]` 内的非负 64 位有符号整数。
+
+- 原价唯一且高于现价时，显示该划线价。若存在多解，且所有解都高于现价、最大值与最小值之差不超过最小值的千分之一，显示带 `≈` 的估算价（区间内整数解的中点，半微单位向上取整）。
+- 例如 7.2 折、现价 0.72，原价微单位可能是 999999 或 1000000，所以显示 `≈1.00`。同一折扣下，现价 0.720001 的原价则唯一，为 1.000001。
+- 无折扣信息、全免、单项为零、无法确认实际降价、没有可行原价或区间过宽时，只展示现价。
+
+详情默认展示原币种。切换人民币后，美元报价的原价与现价都在客户端按 **1 USD = 7 CNY** 换算，原始人民币报价不再乘 7。倍率和折扣不变。切换无需联网，适用于本次运行，不写入设置，也不改变服务端报价、额度或结算。
 
 ## 服务端字段映射
 
@@ -66,10 +79,11 @@ Windows 客户端可解析统一报价和按输入上下文计价的阶梯报价
 | --- | --- | --- |
 | `model` | 当前 Key 可用的模型标识 | 1 至 128 个字符，可含中英文、数字、内部空格及 `._/+:@()~-` |
 | `currency` | `currency` | 仅 `USD` 或 `CNY` |
-| `input_micro` | `price_input` | 非缓存输入基础单价 |
-| `output_micro` | `price_output` | 输出基础单价 |
-| `cache_read_micro` | `price_cache_read` | 缓存读取基础单价 |
-| `cache_creation_micro` | `price_cache_creation` | 缓存写入基础单价 |
+| `input_micro` | `price_input` 折后 | 非缓存输入基础单价 |
+| `output_micro` | `price_output` 折后 | 输出基础单价 |
+| `cache_read_micro` | `price_cache_read` 折后 | 缓存读取基础单价 |
+| `cache_creation_micro` | `price_cache_creation` 折后 | 缓存写入基础单价 |
+| `discount` | 当前 Key 的全局及模型应付比例 | 可选，适用于该模型的所有档位 |
 | `context_mode` | `context_mode` | 可选，`whole` 为整笔，`progressive` 为分段 |
 | `context_tiers` | `context_tiers` | 可选，最多 32 个阈值，按输入长度严格递增 |
 
@@ -104,4 +118,4 @@ Windows 客户端可解析统一报价和按输入上下文计价的阶梯报价
 
 HTTP 404 或 501 表示价目表接口尚未开通。HTTP 401 或 403 表示密钥无效或无权访问。其他非 200 状态、超时、重定向和无效响应均按同步失败处理。客户端不展示服务器的原始错误正文。
 
-对接代码在 `internal/quotaclient/prices.go` 和 `internal/quotaclient/price_tiers.go`。默认实现 `HTTPPriceProvider` 通过 `PriceProvider.Fetch` 返回展开后的 `[]Price`。每行保留基础单价、各类倍率、模式及上下限，`MaxContextTokens == 0` 表示无上限。接口未开通时可用 `errors.Is(err, quotaclient.ErrPricesUnavailable)` 判断。
+对接代码在 `internal/quotaclient/` 的 `prices.go`、`price_tiers.go` 和 `price_discount.go`。默认实现 `HTTPPriceProvider` 通过 `PriceProvider.Fetch` 返回展开后的 `[]Price`。每行保留基础单价、折扣、各类倍率、模式及上下限，`MaxContextTokens == 0` 表示无上限。接口未开通时可用 `errors.Is(err, quotaclient.ErrPricesUnavailable)` 判断。
