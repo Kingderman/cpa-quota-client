@@ -47,12 +47,16 @@ func TestTrayMenuDispatch(t *testing.T) {
 		if menus == 2 {
 			want = "关闭悬浮窗"
 		}
-		for id, label := range map[uintptr]string{trayOpen: "显示主窗口", trayToggleFloat: want, trayExit: "退出应用"} {
+		for id, label := range map[uintptr]string{trayOpen: "显示主窗口", trayToggleFloat: want, trayCheckUpdate: "检查更新", trayExit: "退出应用"} {
 			var buffer [64]uint16
 			n, _, _ := getString.Call(menu, id, uintptr(unsafe.Pointer(&buffer[0])), uintptr(len(buffer)), 0)
 			if n == 0 || windows.UTF16ToString(buffer[:]) != label {
 				t.Fatalf("托盘菜单项 %d 文字错误", id)
 			}
+		}
+		state, _, _ := user32.NewProc("GetMenuState").Call(menu, trayCheckUpdate, 0)
+		if (state&3 != 0) != a.updateBusy() {
+			t.Fatal("右键菜单的更新入口未同步忙碌状态")
 		}
 		if menus == 1 {
 			return 0 // 取消弹出菜单不关闭窗口。
@@ -68,6 +72,7 @@ func TestTrayMenuDispatch(t *testing.T) {
 	}
 	a.float = floatWindow{hwnd: 1, shown: true} // 只影响标签，不向此句柄发送消息。
 	a.tray.modern = false
+	a.update.busy = true // 更新期间禁用重复检查，不影响显式退出。
 	a.trayEvent(trayID, 0x7b)
 	a.trayEvent(trayID, 0x205)
 	if menus != 2 || asks != 0 || live() || a.tray.menu || a.tray.asking {

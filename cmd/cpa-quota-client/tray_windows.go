@@ -29,6 +29,7 @@ const (
 	trayOpen        = 401
 	trayToggleFloat = 402
 	trayExit        = 403
+	trayCheckUpdate = 404
 )
 
 // 与 NOTIFYICONDATAW 保持同一 ABI。共享应用图标由系统释放。
@@ -221,12 +222,15 @@ func (a *desktop) trayMenuAt(x, y int32) {
 	}{
 		{trayOpen, "显示主窗口"},
 		{trayToggleFloat, a.label(idFloat)},
+		{trayCheckUpdate, controls[idCheckUpdate].label},
 		{0, ""},
 		{trayExit, "退出应用"},
 	} {
 		flags := uintptr(0)
 		if item.id == 0 {
 			flags = 0x800 // MF_SEPARATOR
+		} else if item.id == trayCheckUpdate && !a.enabled(idCheckUpdate) {
+			flags = 0x01 // MF_GRAYED
 		}
 		if ok, _, _ := trayAppendMenu.Call(menu, flags, uintptr(item.id), uintptr(unsafe.Pointer(wide(item.label)))); ok == 0 {
 			a.revealMain()
@@ -257,6 +261,14 @@ func (a *desktop) trayCommand(id int) {
 		a.revealMain()
 	case trayToggleFloat:
 		a.setFloatVisible(!a.floatVisible())
+	case trayCheckUpdate:
+		if !a.enabled(idCheckUpdate) {
+			return
+		}
+		// 托盘和悬浮窗共用设置页的入口，从而能看到当前版本和检查结果。
+		a.changePage(settings, "")
+		a.revealMain()
+		a.command(idCheckUpdate, 0)
 	case trayExit:
 		// 悬浮窗和托盘共享菜单。显式退出不使用主窗口的关闭偏好。
 		destroyWindow.Call(a.hwnd)

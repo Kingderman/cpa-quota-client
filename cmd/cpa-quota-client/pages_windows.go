@@ -226,7 +226,6 @@ func (c *canvas) drawSettings() {
 		fg = 0x99530b
 	}
 	c.write(rect{52, 451, 500, 53}, msg, 14, fg, left, false, true)
-	c.text(rect{28, 526, 786, 33}, "跟随模式下，窗口随 ChatGPT 进程显示或隐藏。双击本程序可恢复独立窗口。", 13, subtle, left)
 }
 
 func (c *canvas) drawToggle(id int, b rect, hot bool) {

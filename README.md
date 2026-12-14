@@ -15,6 +15,12 @@ Windows x64 原生桌面客户端。打开就能查看本机 Codex 各个会话�
 3. 要查询额度，在「设置」中填写 CPA 基础地址和 `cum-` 开头的插件 Key，保存后点击「查询额度」。不要填写服务器管理密钥。
 4. 点击「打开悬浮窗」或右键点击托盘图标。拖动仪表外圈可调整位置，客户端会记住开关和位置。
 
+## 更新客户端
+
+在「设置」或托盘、悬浮窗的右键菜单中点**检查更新**。发现新版后，助手会自动下载、核对 GitHub 发布包的 SHA-256 和程序版本，替换 EXE 并重启。启动时不主动检查，更新请求也不携带 CPA Key。
+
+**从 v0.1 升级**：旧版没有这个按钮。首次请先从[正式发布页](https://github.com/Kingderman/cpa-quota-client/releases/latest)下载含更新功能的新版，校验 ZIP，右键托盘图标选择「退出应用」，再用包内根目录的 `cpa-quota-client.exe` 替换原文件。保留原路径和本地设置。[更新失败时如何恢复](docs/client-quota.md#检查更新与恢复)
+
 ## 桌面仪表
 
 ![悬浮仪表及鼠标悬停详情](docs/images/float-hover.png)
@@ -46,15 +52,15 @@ Windows x64 原生桌面客户端。打开就能查看本机 Codex 各个会话�
 
 ## 从源码构建
 
-在 Windows x64 上安装 Go 1.26 或更高版本。在仓库根目录用 PowerShell 运行以下命令。有 MinGW 的 `windres.exe` 时，打包脚本会嵌入程序图标和版本信息。
+在 Windows x64 上使用 Go 1.26+ 和 PowerShell 5.1+。构建正式版需要将 MinGW 的 `windres.exe` 加入 PATH。下面以 0.1.1 为例：
 
 ```powershell
 go mod download
 go test ./...
-.\scripts\build-client.ps1
+.\scripts\build-client.ps1 -Version '0.1.1'
 ```
 
-生成的便携包位于 `build/cpa-quota-client-windows-amd64.zip`。更多测试说明见[本机验证指南](docs/client-quota.md#在本机验证界面)。
+脚本生成 `build/cpa-quota-client-windows-amd64.zip` 和 `build/SHA256SUMS.txt`，不自动发布。省略 `-Version` 时只识别当前提交上的正式版本标签；无标签则生成不支持更新的开发版。详见[构建与发布](docs/client-quota.md#从源码构建)及[本机验证指南](docs/client-quota.md#在本机验证界面)。
 
 ## 许可
 

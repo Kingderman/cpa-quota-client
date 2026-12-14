@@ -48,6 +48,8 @@ const (
 	idCloseExit
 	idBack
 	idSave
+	idUpdateStatus
+	idCheckUpdate
 	idQuery
 	idStats
 	idSpeed
@@ -100,6 +102,8 @@ var controls = func() [idEnd]control {
 		idCloseExit:      {settings, action, "完全退出", rect{695, 359, 98, 36}},
 		idBack:           {settings, action, "取消", rect{572, 445, 96, 39}},
 		idSave:           {settings, action, "保存设置", rect{678, 445, 116, 39}},
+		idUpdateStatus:   {settings, readout, "版本与更新状态", rect{26, 521, 660, 40}},
+		idCheckUpdate:    {settings, action, "检查更新", rect{700, 523, 118, 36}},
 		idStats:          {overview, action, "上下文占用", rect{26, 124, 254, 150}},
 		idSpeed:          {overview, action, "输出速度", rect{295, 124, 254, 150}},
 		idCache:          {overview, action, "缓存命中率", rect{564, 124, 254, 150}},
@@ -200,6 +204,8 @@ func (a *desktop) enabled(id int) bool {
 		return a.catalog.canStep(-1)
 	case idTierNext:
 		return a.catalog.canStep(1)
+	case idCheckUpdate:
+		return !a.updateBusy()
 	case idStartup:
 		return a.startupKnown
 	}
@@ -212,6 +218,11 @@ func (a *desktop) label(id int) string {
 		return "关闭悬浮窗"
 	case id == idSessionExpand && a.fullList():
 		return "收起"
+	case id == idUpdateStatus:
+		version, status := a.updateCaption()
+		return version + "，" + status
+	case id == idCheckUpdate && a.updateBusy():
+		return "请稍候…"
 	case id == idQuery && a.request.cancel != nil:
 		return "查询中…"
 	case id == idSync && a.request.cancel != nil:

@@ -13,6 +13,15 @@ Windows 版 **CPA 额度助手** 把本机 Codex 会话指标、插件 Key 额�
 
 跟随 ChatGPT 和登录自启均可选。跟随模式会在当前用户的 ChatGPT 进程退出后隐藏窗口，保留后台监听，直到进程重新启动。关闭 ChatGPT 窗口后若其进程仍驻留后台，助手会保持显示。再次双击助手可以恢复独立窗口。
 
+### 检查更新与恢复
+
+在「设置」查看当前版本并点「检查更新」，也可以右键点击托盘图标或悬浮窗，选择「检查更新」。请先保存正在编辑的设置。只有手动点击时才会访问 [GitHub 最新正式版](https://github.com/Kingderman/cpa-quota-client/releases/latest)，不会向 GitHub 发送 CPA 地址、Key 或会话日志。
+
+- **有新版**：点击检查即同意下载并安装。客户端核对 GitHub 提供的 SHA-256、ZIP 内容和 Windows 文件版本后，自动替换原位置的 `cpa-quota-client.exe` 并重启。只更新程序，不改 `%LOCALAPPDATA%\CPAQuotaPanel` 下的设置。没有勾选「记住 Key」时，重启后需重新输入 Key。
+- **首次升级或开发版**：v0.1 没有更新按钮，`dev` 构建也不能自更新。请从上面的正式发布页下载含更新功能的新版 ZIP 和同一版本的 `SHA256SUMS.txt`。在下载目录执行 `Get-FileHash .\cpa-quota-client-windows-amd64.zip -Algorithm SHA256`，与校验文件对照。一致后，右键托盘图标选「退出应用」，用 ZIP 根目录的同名 EXE 替换旧文件，再双击启动。
+- **网络、校验或目录权限出错**：程序会保留旧版。请稍后重试，或按首次升级的步骤，使用原文件名在本地固定磁盘的可写目录中以普通用户身份运行；校验不一致时不要安装。
+- **替换后新版未能启动**：助手会尝试恢复并重启旧版。如提示已恢复，请双击原 EXE。若无法自动恢复，先退出助手，再按提示将备份复制到原程序目录，改名为 `cpa-quota-client.exe`。不要删除备份或清空设置目录。
+
 ### 默认退出方式
 
 首次关闭主窗口时，助手会询问要「最小化到托盘」还是「完全退出」。点击「记住我的选择」，方框填色表示已选中。再按其中一个按钮，下次关闭主窗口将直接执行相同操作，重启后仍有效。方框为空时只执行本次操作。选择「取消」、按 `Esc` 或关闭询问框都不会保存选择。
@@ -28,7 +37,7 @@ Windows 版 **CPA 额度助手** 把本机 Codex 会话指标、插件 Key 额�
 | 操作 | 结果 |
 | --- | --- |
 | 左键单击托盘图标 | 显示主窗口。 |
-| 右键单击悬浮窗或托盘图标 | 可显示主窗口、打开或关闭悬浮窗，或直接退出应用。 |
+| 右键单击悬浮窗或托盘图标 | 可显示主窗口、打开或关闭悬浮窗、检查更新，或直接退出应用。 |
 | 关闭主窗口或按 `Alt+F4` | 按「默认退出方式」处理。最小化到托盘会隐藏主窗口，完全退出会关闭悬浮窗并移除托盘图标。 |
 | 点击主窗口顶部的「打开悬浮窗」或「关闭悬浮窗」 | 直接切换小窗的显示状态。 |
 | 拖动仪表外圈 | 将小窗移动到方便查看的位置。 |
@@ -111,22 +120,36 @@ Windows 版 **CPA 额度助手** 把本机 Codex 会话指标、插件 Key 额�
 
 ### 从源码构建
 
-在 Windows x64 使用 Go 1.26 或更高版本。在仓库根目录运行以下 PowerShell 命令。打包脚本使用本机 Go 模块缓存，有 MinGW 的 `windres` 时会嵌入程序图标。
+在 Windows x64 使用 Go 1.26+ 和 PowerShell 5.1+，在仓库根目录执行。发布构建需要 MinGW 的 `windres.exe` 在 PATH 中；缺失资源编译器或 PE 版本校验失败时，脚本报错，不会生成新的发布包。
 
 ```powershell
 go mod download
 go test ./...
-.\scripts\build-client.ps1
+.\scripts\build-client.ps1 -Version '0.1.1'
 ```
 
-压缩包位于 `build/cpa-quota-client-windows-amd64.zip`。只需要可执行文件时也可直接构建。
+`-Version` 只接受 2 至 4 段十进制数字，每段 0–65535，无多余前导零。脚本把同一版本写入程序和 Windows 的文件、产品版本。省略参数时只取指向当前提交的正式标签（如 `v0.1`）；不会沿历史查找。多个正式标签需显式指定版本。没有可用标签或直接 `go build` 时为开发版，不支持检查更新，也不要发布。
+
+只需本地试用时，可以跳过打包，直接构建开发版 EXE：
 
 ```powershell
 $env:CGO_ENABLED = '0'
 go build -trimpath -buildvcs=false -ldflags '-H=windowsgui -s -w' -o build/cpa-quota-client.exe ./cmd/cpa-quota-client
 ```
 
+#### 发布到 GitHub
+
+脚本只构建，不创建标签、上传文件或修改线上版本。以 0.1.1 为例：确认工作区干净、测试和构建成功，且远端 `v0.1.1` 已指向本次构建的提交后，维护者可运行：
+
+```powershell
+gh release create v0.1.1 .\build\cpa-quota-client-windows-amd64.zip .\build\SHA256SUMS.txt --verify-tag --draft --generate-notes
+```
+
+保持 ZIP 名称和根目录的 `cpa-quota-client.exe` 不变，勿套文件夹或重新压缩。`SHA256SUMS.txt` 是与 ZIP 并列的人工核验文件。在草稿确认标签和资产摘要后，运行 `gh release edit v0.1.1 --draft=false --latest --verify-tag` 发布。再核对 [GitHub 最新版元数据](https://api.github.com/repos/Kingderman/cpa-quota-client/releases/latest) 中 `tag_name` 和该 ZIP 的 `assets[].digest`：必须是 `sha256:` 加上与本地校验文件一致的 64 位十六进制摘要。缺失时客户端拒绝安装，不会改用文本校验文件。只提交源码、发布草稿或预发行版都不会触发更新。
+
 ### 在本机验证界面
+
+**更新功能的验证范围**：Windows 客户端和测试程序已交叉编译，离线测试验证了发布包的校验、解包及暂存。当前构建环境无法运行完整的 Windows 桌面流程；正式发布前仍需在 Windows 上用两份测试版本确认点击检查、替换、重启，以及新版启动失败后恢复旧版。
 
 以下测试只使用合成数据。原生窗口测试使用临时会话目录和回环模拟服务，验证托盘收起与恢复、退出选择、悬浮窗采样与交互、多会话看板、三张指标卡片、折线图选点、额度和价格。预览测试通过程序的绘图代码生成 PNG。悬浮窗覆盖 100%、125%、150%、200% 四档缩放，主界面覆盖前三档，价目表收藏预览覆盖四档。
 
