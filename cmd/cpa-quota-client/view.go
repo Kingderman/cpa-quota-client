@@ -13,12 +13,11 @@ import (
 )
 
 const (
-	pageWidth          = 844
-	pageHeight         = 566
-	priceRows          = 6
-	panelUpgrade       = "此版本的服务端没有可显示的额度，请升级 CPA 额度插件。"
-	panelAmountUpgrade = "当前 CPA 插件只返回百分比。升级服务器插件后，重新查询即可查看金额。"
-	panelNoMonetary    = "未设置金额额度"
+	pageWidth       = 844
+	pageHeight      = 566
+	priceRows       = 6
+	panelUpgrade    = "此版本的服务端没有可显示的额度，请升级 CPA 额度插件。"
+	panelNoMonetary = "未设置金额额度"
 )
 
 type page int
@@ -71,10 +70,14 @@ func (p panelReading) displayed(amounts bool) ([]quotaclient.Row, string) {
 	if !amounts || len(p.rows) == 0 || p.metered() {
 		return p.rows, ""
 	}
-	if len(p.amountRows) == 0 {
-		return nil, panelAmountUpgrade
+	if len(p.amountRows) != 0 {
+		return p.amountRows, ""
 	}
-	return p.amountRows, ""
+	rows := slices.Clone(p.rows)
+	for i := range rows {
+		rows[i].Value = "—"
+	}
+	return rows, ""
 }
 
 func (p panelReading) metered() bool {
@@ -90,6 +93,13 @@ func quotaCell(i, count int) rect {
 	lines := (count + cols - 1) / cols
 	h := 144 / lines
 	return rect{50 + i%cols*388, 366 + (i/cols)*h, 744/cols - (cols-1)*16, h}
+}
+
+func quotaRowBoxes(i, count, amountWidth int) (label, bar, value rect) {
+	b := quotaCell(i, count)
+	y := b.y + b.h/2
+	w := min(max(76, amountWidth), b.w-148)
+	return rect{b.x, y - 17, 117, 34}, rect{b.x + 120, y - 4, b.w - w - 124, 8}, rect{b.x + b.w - w, y - 18, w, 36}
 }
 
 // 原样展示服务端的十进制文本，只有进度条宽度需要近似值。

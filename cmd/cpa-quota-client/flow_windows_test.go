@@ -133,13 +133,12 @@ func TestHiddenWindowFlow(t *testing.T) {
 	var savedModes []bool
 	app.saveQuotaAmounts = func(v bool) error { savedModes = append(savedModes, v); return nil }
 	click(idQuotaAmount)
-	if !app.quotaAmounts || !strings.Contains(readText(app.handles[idQuota], 256), "$1.234567") ||
-		strings.Contains(readText(app.handles[idQuota], 256), "42.5%") ||
+	if !app.quotaAmounts || readText(app.handles[idQuota], 256) != "今日剩余 $1.234567。" ||
 		!strings.Contains(readText(app.handles[idQuotaAmount], 256), "已选中") {
 		t.Fatal("金额应在同一回包中即时切换，并更新原生读数")
 	}
 	click(idQuotaPercent)
-	if app.quotaAmounts || !strings.Contains(readText(app.handles[idQuota], 256), "42.5%") ||
+	if app.quotaAmounts || readText(app.handles[idQuota], 256) != "今日剩余 42.5%。" ||
 		queries.Load() != 1 || len(savedModes) != 2 || !savedModes[0] || savedModes[1] {
 		t.Fatal("切换显示不应重新查询，且应保存用户选择")
 	}
