@@ -49,10 +49,10 @@ func TestHiddenWindowFlow(t *testing.T) {
 		switch r.RequestURI {
 		case base + "quota":
 			queries.Add(1)
-			if r.Header.Get("X-CPA-Include-Quota-Amounts") != "1" {
-				t.Error("查询应同时请求精确金额")
+			if r.Header.Get("X-CPA-Include-Quota-Amounts") != "" {
+				t.Error("v2 查询不应使用旧版 opt-in 头")
 			}
-			fmt.Fprint(w, `{"limits":[{"period":"daily","remaining_percent":42.5,"remaining_usd":"1.234567"}],"amounts_included":true}`)
+			fmt.Fprint(w, `{"quota_version":2,"limits":[{"period":"daily","limit_usd":"2.90","remaining_usd":"1.234567"}]}`)
 		case base + "prices":
 			if r.Header.Get("X-CPA-Include-Discounts") != "1" || r.Header.Get("X-CPA-Include-Original-Prices") != "1" {
 				t.Error("同步价格时应在同一请求获取当前折扣与原价")

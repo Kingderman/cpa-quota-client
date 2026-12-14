@@ -18,6 +18,7 @@ const (
 	priceRows          = 6
 	panelUpgrade       = "此版本的服务端没有可显示的额度，请升级 CPA 额度插件。"
 	panelAmountUpgrade = "当前 CPA 插件只返回百分比。升级服务器插件后，重新查询即可查看金额。"
+	panelNoMonetary    = "未设置金额额度"
 )
 
 type page int
@@ -33,10 +34,11 @@ const (
 type rect struct{ x, y, w, h int }
 
 type panelReading struct {
-	rows       []quotaclient.Row
-	amountRows []quotaclient.Row
-	status     string
-	updated    time.Time
+	rows            []quotaclient.Row
+	amountRows      []quotaclient.Row
+	status          string
+	updated         time.Time
+	monetaryPercent bool
 }
 
 func resultReading(rows []quotaclient.Row, err error) panelReading {
@@ -50,9 +52,13 @@ func resultReading(rows []quotaclient.Row, err error) panelReading {
 }
 
 func quotaResultReading(result quotaclient.Result, err error) panelReading {
+	if err == nil && result.NoMonetaryLimits() {
+		return panelReading{status: panelNoMonetary, updated: time.Now(), monetaryPercent: true}
+	}
 	reading := resultReading(result.Rows(), err)
 	if reading.status == "" {
 		reading.amountRows = result.AmountRows()
+		reading.monetaryPercent = result.MonetaryPercent()
 	}
 	return reading
 }
@@ -72,7 +78,7 @@ func (p panelReading) displayed(amounts bool) ([]quotaclient.Row, string) {
 }
 
 func (p panelReading) metered() bool {
-	return len(p.rows) == 1 && !strings.HasSuffix(p.rows[0].Value, "%")
+	return len(p.rows) == 1 && p.rows[0].Label == "累计花费"
 }
 
 // 有 1 档时显示主读数，2～3 档时用整行进度条，4～6 档时排成两列。

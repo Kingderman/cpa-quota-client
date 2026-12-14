@@ -189,3 +189,27 @@ func TestQuotaReadingModeAndFallback(t *testing.T) {
 		t.Fatalf("错误后不应展示旧数据: %v %q", rows, status)
 	}
 }
+
+func TestQuotaV2PanelDistinguishesNoMoneyAndExhaustion(t *testing.T) {
+	p := quotaResultReading(quotaclient.Result{QuotaVersion: 2, Limits: []quotaclient.Limit{}}, nil)
+	for _, amount := range []bool{false, true} {
+		if rows, note := p.displayed(amount); len(rows) != 0 || note != "未设置金额额度" || p.updated.IsZero() || p.metered() {
+			t.Fatalf("empty monetary scope: %v %s", rows, note)
+		}
+	}
+	p = quotaResultReading(quotaclient.Result{Limits: []quotaclient.Limit{
+		{Period: "total", RemainingUSD: "0.000001"},
+	}}, nil)
+	if rows, note := p.displayed(false); len(rows) != 1 || rows[0].Value != "暂不可用" || note != "" || p.metered() {
+		t.Fatalf("old money-only result misrepresented as metered or 0%%: %v %s", rows, note)
+	}
+	if rows, note := p.displayed(true); len(rows) != 1 || rows[0].Value != "$0.000001" || note != "" {
+		t.Fatalf("legacy amount no longer available: %v %s", rows, note)
+	}
+	p = quotaResultReading(quotaclient.Result{}, errors.New("额度数据异常"))
+	for _, amount := range []bool{false, true} {
+		if rows, note := p.displayed(amount); len(rows) != 0 || note != "额度数据异常" || !p.updated.IsZero() {
+			t.Fatalf("rejected response retained a reading: %v %s", rows, note)
+		}
+	}
+}

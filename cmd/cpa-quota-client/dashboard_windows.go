@@ -53,7 +53,11 @@ func (c *canvas) drawPage() {
 			c.icon("wallet", 60, 323, green)
 			c.text(rect{81, 303, 94, 39}, "可用额度", -18, ink, left)
 			if !c.reading.updated.IsZero() && c.request.cancel == nil {
-				c.text(rect{176, 305, 297, 37}, "查询于  "+sampleTime(c.reading.updated), 13, subtle, left)
+				caption := "查询于  " + sampleTime(c.reading.updated)
+				if c.reading.monetaryPercent && len(c.reading.rows) > 0 && !c.reading.metered() {
+					caption += "  ·  金额额度"
+				}
+				c.text(rect{176, 305, 297, 37}, caption, 13, subtle, left)
 			}
 			c.box(rect{50, 353, 744, 1}, 0, pale)
 		}
@@ -392,6 +396,8 @@ func (c *canvas) drawQuota() {
 	switch {
 	case c.request.cancel != nil:
 		c.empty(432, "正在查询额度", "连接 CPA 服务器，等待最新读数。", false)
+	case status == panelNoMonetary:
+		c.empty(432, panelNoMonetary, "当前 Key 没有金额上限，仍可能受 Token、请求次数或并发限制。", false)
 	case status != "":
 		c.empty(432, "暂时无法显示额度", status, true)
 	case !c.configured():
@@ -405,7 +411,7 @@ func (c *canvas) drawQuota() {
 			if len(rows) == 1 {
 				c.text(rect{b.x + 3, y - 26, 240, 42}, row.Label, -20, ink, left)
 				c.quotaAmount(rect{b.x + 235, y - 36, b.w - 241, 58}, row.Value, 32)
-				c.text(rect{b.x + 3, y + 24, b.w - 6, 24}, "仅显示金额额度，其他限制请切换到百分比查看。", 13, subtle, left)
+				c.text(rect{b.x + 3, y + 24, b.w - 6, 24}, "仅显示金额额度，其他限制仍可能生效。", 13, subtle, left)
 			} else {
 				c.text(rect{b.x + 3, y - 17, 132, 34}, row.Label, 14, body, left)
 				c.quotaAmount(rect{b.x + 135, y - 18, b.w - 141, 36}, row.Value, 19)
@@ -413,16 +419,21 @@ func (c *canvas) drawQuota() {
 		}
 	case len(rows) == 1:
 		row := rows[0]
-		if !strings.HasSuffix(row.Value, "%") {
+		if c.reading.metered() {
 			c.text(rect{53, 379, 680, 26}, "当前 Key 未设限额", 15, subtle, left)
 			c.text(rect{53, 413, 121, 52}, "累计花费", -19, body, left)
 			c.number(rect{167, 408, 593, 58}, row.Value, -36, ink, left)
 			c.text(rect{53, 469, 697, 23}, "仅含已结算金额，单位为美元。", 13, subtle, left)
 			return
 		}
-		p := barPercent(row.Value)
 		c.text(rect{53, 390, 250, 43}, row.Label, -20, ink, left)
-		c.number(rect{306, 383, 485, 56}, row.Value, -32, quotaColor(p), right)
+		if !strings.HasSuffix(row.Value, "%") {
+			c.text(rect{306, 383, 485, 56}, row.Value, -19, subtle, right)
+			c.text(rect{53, 453, 738, 28}, "服务端未提供此档上限，可切换到金额查看余额。", 13, subtle, left)
+			return
+		}
+		p := barPercent(row.Value)
+		c.number(rect{306, 383, 485, 56}, row.Value, -32, c.quotaPercentColor(0, p), right)
 		c.bar(rect{53, 453, 738, 12}, p)
 	default:
 		for i, row := range rows {
@@ -430,12 +441,16 @@ func (c *canvas) drawQuota() {
 			p := barPercent(row.Value)
 			y := b.y + b.h/2
 			c.text(rect{b.x, y - 17, 117, 34}, row.Label, 14, body, left)
+			if !strings.HasSuffix(row.Value, "%") {
+				c.text(rect{b.x + 120, y - 18, b.w - 120, 36}, row.Value, 14, subtle, right)
+				continue
+			}
 			c.bar(rect{b.x + 120, y - 4, b.w - 200, 8}, p)
 			label := row.Value
 			if c.widthOf(label, -17, true) > 75 {
 				label = fmt.Sprintf("%.1f%%", p)
 			}
-			c.number(rect{b.x + b.w - 76, y - 18, 76, 36}, label, -17, quotaColor(p), right)
+			c.number(rect{b.x + b.w - 76, y - 18, 76, 36}, label, -17, c.quotaPercentColor(i, p), right)
 		}
 	}
 }
@@ -449,6 +464,17 @@ func (c *canvas) quotaAmount(b rect, value string, size int) {
 		size--
 	}
 	c.number(b, value, -size, ink, right)
+}
+
+func (c *canvas) quotaPercentColor(i int, pct float64) color {
+	// A positive v2 balance may truncate to 0.0%; don't color it as exhausted.
+	if pct == 0 && c.reading.monetaryPercent && i < len(c.reading.amountRows) {
+		value := c.reading.amountRows[i].Value
+		if strings.HasPrefix(value, "$") && strings.Trim(value[1:], "0.") != "" {
+			return amber
+		}
+	}
+	return quotaColor(pct)
 }
 
 func quotaColor(p float64) color {

@@ -287,6 +287,9 @@ func (a *desktop) label(id int) string {
 			return "尚未查询额度"
 		}
 		var b strings.Builder
+		if a.reading.monetaryPercent && !a.reading.metered() {
+			b.WriteString("仅反映金额额度。")
+		}
 		for _, row := range rows {
 			fmt.Fprintf(&b, "%s %s。", row.Label, row.Value)
 		}

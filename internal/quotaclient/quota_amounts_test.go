@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
-	"strings"
 	"testing"
 )
 
@@ -26,7 +25,7 @@ func TestQuotaAmountQueryAndLegacyFallback(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path != quotaPath || r.URL.RawQuery != "" ||
-					!reflect.DeepEqual(r.Header.Values("X-CPA-Include-Quota-Amounts"), []string{"1"}) ||
+					len(r.Header.Values("X-CPA-Include-Quota-Amounts")) != 0 ||
 					r.Header.Get("Authorization") != "Bearer "+testKey {
 					t.Error("金额与百分比必须在同一只读请求中查询")
 				}
@@ -42,7 +41,7 @@ func TestQuotaAmountQueryAndLegacyFallback(t *testing.T) {
 }
 
 func TestQuotaAmountRejectsNonExactOrInvalidUSD(t *testing.T) {
-	for _, value := range []string{`-1`, `"1e2"`, `"001.00"`, `"-0.01"`, `5.25`, `null`, `"0.0000001"`, `"9223372036854.775808"`, `"USD 1.00"`} {
+	for _, value := range []string{`-1`, `"1e2"`, `"001.00"`, `"-0.01"`, `5.25`, `"0.0000001"`, `"9223372036854.775808"`, `"USD 1.00"`} {
 		body := fmt.Sprintf(`{"limits":[{"period":"daily","remaining_percent":80,"remaining_usd":%s}],"amounts_included":true}`, value)
 		if _, err := decodeResult([]byte(body)); err == nil {
 			t.Errorf("接受了非法金额 %s", value)
@@ -52,8 +51,8 @@ func TestQuotaAmountRejectsNonExactOrInvalidUSD(t *testing.T) {
 	if _, err := decodeResult([]byte(body)); err == nil {
 		t.Fatal("并发不应显示美元")
 	}
-	old, err := decodeResult([]byte(strings.ReplaceAll(body, `,"amounts_included":true`, "")))
+	old, err := decodeResult([]byte(`{"limits":[{"period":"concurrent","remaining_percent":100,"remaining_usd":null}]}`))
 	if err != nil || old.AmountRows() != nil || old.Rows()[0].Value != "100%" {
-		t.Fatalf("未明确支持金额的服务端仍应兼容: %v, %v", old, err)
+		t.Fatalf("没有金额的旧响应仍应兼容: %v, %v", old, err)
 	}
 }
