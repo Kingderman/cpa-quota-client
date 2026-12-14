@@ -161,3 +161,31 @@ func TestClickAndLateResults(t *testing.T) {
 		t.Fatal("当前点击必须恰好结束一次")
 	}
 }
+
+func TestQuotaReadingModeAndFallback(t *testing.T) {
+	makeLimit := func(amount string, supported bool) quotaclient.Result {
+		return quotaclient.Result{
+			Limits:          []quotaclient.Limit{{Period: "window", WindowMinutes: 300, RemainingPercent: "0", RemainingUSD: amount}},
+			AmountsIncluded: supported,
+		}
+	}
+	a := quotaResultReading(makeLimit("0.000001", true), nil)
+	if rows, status := a.displayed(false); len(rows) != 1 || rows[0].Value != "0%" || status != "" {
+		t.Fatalf("百分比不是舍入前的金额: %v %q", rows, status)
+	}
+	if rows, status := a.displayed(true); len(rows) != 1 || rows[0].Value != "$0.000001" || status != "" {
+		t.Fatalf("金额未保留原始精度: %v %q", rows, status)
+	}
+	a = quotaResultReading(makeLimit("", false), nil)
+	if rows, status := a.displayed(true); len(rows) != 0 || status != panelAmountUpgrade {
+		t.Fatalf("旧版服务器应提示升级，不应保留旧金额: %v %q", rows, status)
+	}
+	a = quotaResultReading(quotaclient.Result{Limits: []quotaclient.Limit{}, SpentUSD: "5.25"}, nil)
+	if rows, status := a.displayed(true); len(rows) != 1 || rows[0].Label != "累计花费" || status != "" {
+		t.Fatalf("按量计费不是剩余额度: %v %q", rows, status)
+	}
+	a = quotaResultReading(quotaclient.Result{}, errors.New("查询失败"))
+	if rows, status := a.displayed(true); len(rows) != 0 || status != "查询失败" {
+		t.Fatalf("错误后不应展示旧数据: %v %q", rows, status)
+	}
+}

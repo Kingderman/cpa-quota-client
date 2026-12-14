@@ -75,7 +75,7 @@ func TestCheckDownloadAndExclusiveStaging(t *testing.T) {
 		testEntry{"licenses/golang.org/x/sys/LICENSE", []byte("x/sys"), 0644},
 		testEntry{"docs/client-prices.md", []byte("prices"), 0644},
 		testEntry{"docs/client-quota.md", []byte("quota"), 0644})
-	exerciseStaging(t, exe, archive)
+	exerciseStaging(t, exe, archive, "v0.1.2", "0.1.1")
 }
 
 // Opt-in, offline package smoke test: point at a local build directory containing
@@ -92,13 +92,20 @@ func TestLocalReleasePackage(t *testing.T) {
 		}
 		return data
 	}
-	exerciseStaging(t, read(clientEXE), read(assetName))
+	tag, current := os.Getenv("CPA_TEST_CLIENT_RELEASE_TAG"), os.Getenv("CPA_TEST_CLIENT_PREVIOUS")
+	if tag == "" {
+		tag = "v0.1.2"
+	}
+	if current == "" {
+		current = "0.1.1"
+	}
+	exerciseStaging(t, read(clientEXE), read(assetName), tag, current)
 }
 
-func exerciseStaging(t *testing.T, exe, archive []byte) {
+func exerciseStaging(t *testing.T, exe, archive []byte, tag, current string) {
 	t.Helper()
-	metadata := fixtureJSON("v0.1.2", archive)
-	const asset = "https://github.com/Kingderman/cpa-quota-client/releases/download/v0.1.2/cpa-quota-client-windows-amd64.zip"
+	metadata := fixtureJSON(tag, archive)
+	asset := assetURL(tag)
 	const cdn = "https://release-assets.githubusercontent.com/asset?signature=PRIVATE"
 	calls := 0
 	g := githubClient{mockTransport(func(req *http.Request) (*http.Response, error) {
@@ -120,8 +127,8 @@ func exerciseStaging(t *testing.T, exe, archive []byte) {
 			return nil, nil
 		}
 	})}
-	r, err := g.check(t.Context(), "0.1.1")
-	if err != nil || r == nil || r.Tag != "v0.1.2" {
+	r, err := g.check(t.Context(), current)
+	if err != nil || r == nil || r.Tag != tag {
 		t.Fatalf("check: %v", err)
 	}
 	dir := t.TempDir()

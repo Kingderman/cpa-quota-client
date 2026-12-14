@@ -20,13 +20,15 @@ type Limit struct {
 	Period           string      `json:"period"`
 	WindowMinutes    int64       `json:"window_minutes,omitempty"`
 	RemainingPercent json.Number `json:"remaining_percent"`
+	RemainingUSD     string      `json:"remaining_usd,omitempty"`
 }
 
 type Result struct {
-	FiveHour Window  `json:"five_hour"`
-	Weekly   Window  `json:"weekly"`
-	Limits   []Limit `json:"limits,omitzero"`
-	SpentUSD string  `json:"spent_usd,omitempty"`
+	FiveHour        Window  `json:"five_hour"`
+	Weekly          Window  `json:"weekly"`
+	Limits          []Limit `json:"limits,omitzero"`
+	SpentUSD        string  `json:"spent_usd,omitempty"`
+	AmountsIncluded bool    `json:"amounts_included,omitempty"`
 }
 
 // Row 是两端共用的额度展示项。
@@ -70,26 +72,56 @@ func (r Result) Rows() []Row {
 		return rows
 	}
 	for _, limit := range r.Limits {
-		i := limitIndex(limit.Period)
-		if i < 0 {
-			continue
+		if label := limit.label(); label != "" {
+			rows = append(rows, Row{label, limit.RemainingPercent.String() + "%"})
 		}
-		label := limitPeriods[i].label
-		if limit.Period == "window" {
-			minutes := limit.WindowMinutes
-			unit := " 分钟剩余"
-			if minutes%60 == 0 {
-				minutes /= 60
-				unit = " 小时剩余"
-			}
-			label = strconv.FormatInt(minutes, 10) + unit
-		}
-		rows = append(rows, Row{label, limit.RemainingPercent.String() + "%"})
 	}
 	if len(r.Limits) == 0 && r.SpentUSD != "" {
 		rows = append(rows, Row{"累计花费", "$" + r.SpentUSD})
 	}
 	return rows
+}
+
+// AmountRows only uses exact amounts supplied by the server. A row can have
+// a percentage but no monetary cap, e.g. a token or concurrency limit.
+func (r Result) AmountRows() []Row {
+	if !r.AmountsIncluded {
+		return nil
+	}
+	if len(r.Limits) == 0 {
+		return r.Rows() // metered spending is not remaining money
+	}
+	rows := make([]Row, 0, len(r.Limits))
+	for _, limit := range r.Limits {
+		label := limit.label()
+		if label == "" {
+			continue
+		}
+		value := "未设金额"
+		if limit.Period == "concurrent" {
+			value = "不适用"
+		} else if limit.RemainingUSD != "" {
+			value = "$" + limit.RemainingUSD
+		}
+		rows = append(rows, Row{label, value})
+	}
+	return rows
+}
+
+func (l Limit) label() string {
+	i := limitIndex(l.Period)
+	if i < 0 {
+		return ""
+	}
+	if l.Period != "window" {
+		return limitPeriods[i].label
+	}
+	minutes, unit := l.WindowMinutes, " 分钟剩余"
+	if minutes%60 == 0 {
+		minutes /= 60
+		unit = " 小时剩余"
+	}
+	return strconv.FormatInt(minutes, 10) + unit
 }
 
 type wireWindow struct {
@@ -101,16 +133,18 @@ type wireLimit struct {
 	Period        string          `json:"period"`
 	WindowMinutes json.RawMessage `json:"window_minutes"`
 	Remaining     json.RawMessage `json:"remaining_percent"`
+	RemainingUSD  json.RawMessage `json:"remaining_usd"`
 }
 
 var spentUSDPattern = regexp.MustCompile(`^(0|[1-9][0-9]{0,12})[.][0-9]{2,6}$`)
 
 func decodeResult(data []byte) (Result, error) {
 	var wire struct {
-		FiveHour json.RawMessage `json:"five_hour"`
-		Weekly   json.RawMessage `json:"weekly"`
-		Limits   json.RawMessage `json:"limits"`
-		SpentUSD json.RawMessage `json:"spent_usd"`
+		FiveHour        json.RawMessage `json:"five_hour"`
+		Weekly          json.RawMessage `json:"weekly"`
+		Limits          json.RawMessage `json:"limits"`
+		SpentUSD        json.RawMessage `json:"spent_usd"`
+		AmountsIncluded json.RawMessage `json:"amounts_included"`
 	}
 	if err := json.Unmarshal(data, &wire); err != nil {
 		return Result{}, errReply
@@ -123,14 +157,15 @@ func decodeResult(data []byte) (Result, error) {
 		}
 		return Result{FiveHour: fiveHour, Weekly: weekly}, nil
 	}
-	limits, spent, err := decodeLimits(wire.Limits, wire.SpentUSD)
+	amounts := bytes.Equal(wire.AmountsIncluded, []byte("true"))
+	limits, spent, err := decodeLimits(wire.Limits, wire.SpentUSD, amounts)
 	if err != nil {
 		return Result{}, err
 	}
-	return Result{FiveHour: fiveHour, Weekly: weekly, Limits: limits, SpentUSD: spent}, nil
+	return Result{FiveHour: fiveHour, Weekly: weekly, Limits: limits, SpentUSD: spent, AmountsIncluded: amounts}, nil
 }
 
-func decodeLimits(raw, rawSpent json.RawMessage) ([]Limit, string, error) {
+func decodeLimits(raw, rawSpent json.RawMessage, amounts bool) ([]Limit, string, error) {
 	var wire []wireLimit
 	if err := json.Unmarshal(raw, &wire); err != nil || wire == nil || len(wire) > len(limitPeriods) {
 		return nil, "", errReply
@@ -155,7 +190,13 @@ func decodeLimits(raw, rawSpent json.RawMessage) ([]Limit, string, error) {
 		if err != nil {
 			return nil, "", err
 		}
-		limits = append(limits, Limit{Period: w.Period, WindowMinutes: minutes, RemainingPercent: remaining})
+		var usd string
+		if amounts && w.RemainingUSD != nil {
+			if w.Period == "concurrent" || !decodeQuotaUSD(w.RemainingUSD, &usd) {
+				return nil, "", errReply
+			}
+		}
+		limits = append(limits, Limit{Period: w.Period, WindowMinutes: minutes, RemainingPercent: remaining, RemainingUSD: usd})
 	}
 	if len(limits) != 0 {
 		if rawSpent != nil {
@@ -164,13 +205,18 @@ func decodeLimits(raw, rawSpent json.RawMessage) ([]Limit, string, error) {
 		return limits, "", nil
 	}
 	var spent string
-	if json.Unmarshal(rawSpent, &spent) != nil || !spentUSDPattern.MatchString(spent) {
-		return nil, "", errReply
-	}
-	if _, err := money.ParseUSD(spent); err != nil {
+	if !decodeQuotaUSD(rawSpent, &spent) {
 		return nil, "", errReply
 	}
 	return limits, spent, nil
+}
+
+func decodeQuotaUSD(raw json.RawMessage, dest *string) bool {
+	if json.Unmarshal(raw, dest) != nil || !spentUSDPattern.MatchString(*dest) {
+		return false
+	}
+	_, err := money.ParseUSD(*dest)
+	return err == nil
 }
 
 func decodeWindow(raw json.RawMessage, five bool) (Window, error) {
