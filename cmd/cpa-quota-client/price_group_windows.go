@@ -16,12 +16,15 @@ func (c *canvas) drawModelCell(row int, b rect, p quotaclient.Price, g modelSpan
 		modeY = b.y + 12
 	}
 	if row == nameRow {
-		c.text(name, p.Model, -14, ink, left)
+		c.text(name, p.Model, -14, ink, center)
 	}
 	if row == modeRow {
-		tone := priceTone(p)
-		c.dot(name.x+4, modeY, 3, tone)
-		c.text(rect{name.x + 13, modeY - 12, 120, 22}, priceMode(p), 12, tone, left)
+		// 圆点和计价文字作为一个整体与模型名居中对齐。
+		tone, label := priceTone(p), priceMode(p)
+		const prefix = 12 // 圆点直径 6，间距 6
+		x := name.x + (name.w-prefix-c.widthOf(label, 12, false))/2
+		c.dot(x+3, modeY, 3, tone)
+		c.text(rect{name.x + prefix, modeY - 12, name.w - prefix, 22}, label, 12, tone, center)
 	}
 }
 

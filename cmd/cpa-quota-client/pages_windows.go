@@ -8,7 +8,9 @@ import (
 
 var priceHead = [...]string{"模型 / 计价", "当前折扣", "费用倍率", "上下文长度 (Token)", "原币种"}
 var priceCells = [...]rect{
-	{77, 0, 167, 0}, {250, 0, 120, 0}, {370, 0, 152, 0}, {522, 0, 160, 0}, {690, 0, 70, 0},
+	// 模型列中心 x=181，位于星标中心 (52) 与折扣中心 (310) 的中点。
+	// 右侧仍在 x=244 截止，长名称由原生绘制省略，避免覆盖折扣。
+	{118, 0, 126, 0}, {250, 0, 120, 0}, {370, 0, 152, 0}, {522, 0, 160, 0}, {690, 0, 70, 0},
 }
 
 func (c *canvas) drawPrices() {
@@ -27,11 +29,7 @@ func (c *canvas) drawPrices() {
 	c.card(rect{26, 157, 792, 373})
 	for i, b := range priceCells {
 		b.y, b.h = 157, 41
-		align := center
-		if i == 0 {
-			align = left
-		}
-		c.text(b, priceHead[i], -13, subtle, align)
+		c.text(b, priceHead[i], -13, subtle, center)
 	}
 	c.box(rect{48, 198, 748, 1}, 0, border)
 	switch {
