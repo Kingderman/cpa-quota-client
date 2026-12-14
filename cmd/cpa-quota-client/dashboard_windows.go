@@ -125,6 +125,14 @@ func (c *canvas) drawControl(id int, pressed, focused bool) {
 		c.drawSessionNav(id, b, hot || pressed)
 	case id == idUpdateStatus:
 		c.drawUpdateStatus(b)
+	case id == idUpdateGitHub || id == idUpdateGitee:
+		c.box(b, 0, backdrop)
+		selected := c.updateSource == updateSources[id-idUpdateGitHub]
+		fg := c.segment(b, idUpdateGitHub, idUpdateGitee, selected, !c.updateBusy() && (hot || pressed))
+		if c.updateBusy() {
+			fg = disabledInk
+		}
+		c.text(b, controls[id].label, -13, fg, center)
 	case id == idQuota:
 		c.drawQuota()
 	case id == idQuotaPercent || id == idQuotaAmount:

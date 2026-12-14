@@ -77,7 +77,13 @@ func (a *desktop) startUpdate() {
 	if a.update.busy || a.tray.disposed || a.tray.asking {
 		return
 	}
-	if _, err := clientupdate.ParseVersion(currentBuildVersion); err != nil {
+	source, version, check := a.updateSource, currentBuildVersion, a.checkRelease
+	if source.Label() == "" {
+		a.update.text = "请重新选择更新源。"
+		a.refresh()
+		return
+	}
+	if _, err := clientupdate.ParseVersion(version); err != nil {
 		a.update.text = "开发版不支持自动更新。"
 		a.refresh()
 		return
@@ -89,7 +95,7 @@ func (a *desktop) startUpdate() {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	inbox := &updateMailbox{}
-	a.update = updateUI{busy: true, text: "正在检查 GitHub 更新…", cancel: cancel, inbox: inbox}
+	a.update = updateUI{busy: true, text: "正在检查 " + source.Label() + " 更新…", cancel: cancel, inbox: inbox}
 	a.refresh()
 	hwnd := a.hwnd
 	go func() {
@@ -97,7 +103,7 @@ func (a *desktop) startUpdate() {
 		finish := func(text string) {
 			inbox.post(hwnd, updateResult{text: text, finish: true})
 		}
-		release, err := clientupdate.Check(ctx, currentBuildVersion)
+		release, err := check(ctx, version, source)
 		switch {
 		case err != nil:
 			finish(userUpdateError(err, "检查更新失败，请稍后重试。"))
@@ -112,7 +118,7 @@ func (a *desktop) startUpdate() {
 			if errors.Is(err, errElevatedUpdate) {
 				finish("请以普通用户身份运行后再更新。")
 			} else {
-				finish("无法写入程序目录。可从 GitHub 手动更新。")
+				finish("无法写入程序目录，请手动更新。")
 			}
 			return
 		}
@@ -137,10 +143,10 @@ func (a *desktop) startUpdate() {
 
 func userUpdateError(err error, fallback string) string {
 	if errors.Is(err, context.DeadlineExceeded) {
-		return "连接 GitHub 超时，请稍后重试。"
+		return "连接更新源超时，请稍后重试。"
 	}
 	if errors.Is(err, clientupdate.ErrRateLimited) {
-		return "GitHub 限制了查询频率，请稍后重试。"
+		return "更新请求过于频繁，请稍后重试。"
 	}
 	// Never display raw URLs/HTTP responses or log connection details.
 	// Package-specific failures are intentionally collapsed to a safe message.

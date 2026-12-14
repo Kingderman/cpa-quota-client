@@ -18,7 +18,9 @@ Windows x64 原生桌面客户端。打开就能查看本机 Codex 各个会话�
 
 ## 更新客户端
 
-在「设置」或托盘、悬浮窗的右键菜单中点**检查更新**。发现新版后，助手会自动下载、核对 GitHub 发布包的 SHA-256 和程序版本，替换 EXE 并重启。启动时不主动检查，更新请求也不携带 CPA Key。
+从 v0.1.4 起，在「设置」底部的**更新源**选择 **GitHub**（默认）或 **Gitee（国内）**，再点**检查更新**。选择立即保存，托盘和悬浮窗的右键菜单也使用同一个来源。只在点击时访问所选平台；失败时保留旧版，不自动换源，不发送 CPA Key。
+
+发现新版后，助手会校验下载包的 SHA-256 和程序版本，再替换 EXE 并重启。v0.1.3 及更早版本没有选源按钮；若无法连接 GitHub，可在 [Gitee 发行版](https://gitee.com/thomas-zhong/cpa-quota-client/releases)上线后手动下载 v0.1.4 或以上版本，核对同版本的校验文件后再替换。
 
 **从 v0.1 升级**：旧版没有这个按钮。首次请先从[正式发布页](https://github.com/Kingderman/cpa-quota-client/releases/latest)下载含更新功能的新版，校验 ZIP，右键托盘图标选择「退出应用」，再用包内根目录的 `cpa-quota-client.exe` 替换原文件。保留原路径和本地设置。[更新失败时如何恢复](docs/client-quota.md#检查更新与恢复)
 
@@ -56,12 +58,12 @@ Windows x64 原生桌面客户端。打开就能查看本机 Codex 各个会话�
 
 ## 从源码构建
 
-在 Windows x64 上使用 Go 1.26+ 和 PowerShell 5.1+。构建正式版需要将 MinGW 的 `windres.exe` 加入 PATH。下面以 0.1.3 为例：
+在 Windows x64 上使用 Go 1.26+ 和 PowerShell 5.1+。构建正式版需要将 MinGW 的 `windres.exe` 加入 PATH。下面以 0.1.4 为例：
 
 ```powershell
 go mod download
 go test ./...
-.\scripts\build-client.ps1 -Version '0.1.3'
+.\scripts\build-client.ps1 -Version '0.1.4'
 ```
 
 脚本生成 `build/cpa-quota-client-windows-amd64.zip` 和 `build/SHA256SUMS.txt`，不自动发布。省略 `-Version` 时只识别当前提交上的正式版本标签；无标签则生成不支持更新的开发版。详见[构建与发布](docs/client-quota.md#从源码构建)及[本机验证指南](docs/client-quota.md#在本机验证界面)。

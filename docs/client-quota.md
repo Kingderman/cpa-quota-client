@@ -15,10 +15,12 @@ Windows 版 **CPA 额度助手** 把本机 Codex 会话指标、插件 Key 额�
 
 ### 检查更新与恢复
 
-在「设置」查看当前版本并点「检查更新」，也可以右键点击托盘图标或悬浮窗，选择「检查更新」。请先保存正在编辑的设置。只有手动点击时才会访问 [GitHub 最新正式版](https://github.com/Kingderman/cpa-quota-client/releases/latest)，不会向 GitHub 发送 CPA 地址、Key 或会话日志。
+从 v0.1.4 起，在「设置」底部的「更新源」选择 **GitHub**（默认）或 **Gitee（国内）**，然后点「检查更新」。也可以右键点击托盘图标或悬浮窗，选择「检查更新」。更新源点选即保存，重启后仍生效，保存位置为 `%LOCALAPPDATA%\CPAQuotaPanel\update-source`。如果正在编辑连接信息等其他设置，请先保存这些设置。
 
-- **有新版**：点击检查即同意下载并安装。客户端核对 GitHub 提供的 SHA-256、ZIP 内容和 Windows 文件版本后，自动替换原位置的 `cpa-quota-client.exe` 并重启。只更新程序，不改 `%LOCALAPPDATA%\CPAQuotaPanel` 下的设置。没有勾选「记住 Key」时，重启后需重新输入 Key。
-- **首次升级或开发版**：v0.1 没有更新按钮，`dev` 构建也不能自更新。请从上面的正式发布页下载含更新功能的新版 ZIP 和同一版本的 `SHA256SUMS.txt`。在下载目录执行 `Get-FileHash .\cpa-quota-client-windows-amd64.zip -Algorithm SHA256`，与校验文件对照。一致后，右键托盘图标选「退出应用」，用 ZIP 根目录的同名 EXE 替换旧文件，再双击启动。
+启动和切换来源均不联网检查。只有手动点击检查时，才会向所选平台请求最新正式版和附件；失败时不会自动换源。请求不携带 CPA 地址、Key 或会话日志。两个平台的发布时间可能不同。v0.1.3 及之前没有选源功能；如果无法连接 GitHub，可按下文手动安装首个支持 Gitee 的版本。
+
+- **有新版**：点击检查即同意下载并安装。客户端核对 SHA-256（GitHub 使用发布附件摘要，Gitee 使用同个发行版的 `SHA256SUMS.txt`）、ZIP 内容和 Windows 文件版本后，自动替换原位置的 `cpa-quota-client.exe` 并重启。只更新程序，不改 `%LOCALAPPDATA%\CPAQuotaPanel` 下的设置。没有勾选「记住 Key」时，重启后需重新输入 Key。
+- **首次升级或开发版**：v0.1 没有更新按钮，`dev` 构建也不能自更新。请从 [GitHub 正式发布页](https://github.com/Kingderman/cpa-quota-client/releases/latest) 或 [Gitee 发行版](https://gitee.com/thomas-zhong/cpa-quota-client/releases)下载新版 ZIP 和同一版本的 `SHA256SUMS.txt`。在下载目录执行 `Get-FileHash .\cpa-quota-client-windows-amd64.zip -Algorithm SHA256`，与校验文件对照。一致后，右键托盘图标选「退出应用」，用 ZIP 根目录的同名 EXE 替换旧文件，再双击启动。
 - **网络、校验或目录权限出错**：程序会保留旧版。请稍后重试，或按首次升级的步骤，使用原文件名在本地固定磁盘的可写目录中以普通用户身份运行；校验不一致时不要安装。
 - **替换后新版未能启动**：助手会尝试恢复并重启旧版。如提示已恢复，请双击原 EXE。若无法自动恢复，先退出助手，再按提示将备份复制到原程序目录，改名为 `cpa-quota-client.exe`。不要删除备份或清空设置目录。
 
@@ -127,8 +129,10 @@ Windows 版 **CPA 额度助手** 把本机 Codex 会话指标、插件 Key 额�
 ```powershell
 go mod download
 go test ./...
-.\scripts\build-client.ps1 -Version '0.1.1'
+.\scripts\build-client.ps1 -Version '0.1.4'
 ```
+
+程序只接受内置的 GitHub 仓库 `Kingderman/cpa-quota-client` 和 Gitee 仓库 `thomas-zhong/cpa-quota-client`，不能输入任意更新 URL。
 
 `-Version` 只接受 2 至 4 段十进制数字，每段 0–65535，无多余前导零。脚本把同一版本写入程序和 Windows 的文件、产品版本。省略参数时只取指向当前提交的正式标签（如 `v0.1`）；不会沿历史查找。多个正式标签需显式指定版本。没有可用标签或直接 `go build` 时为开发版，不支持检查更新，也不要发布。
 
@@ -141,19 +145,27 @@ go build -trimpath -buildvcs=false -ldflags '-H=windowsgui -s -w' -o build/cpa-q
 
 #### 发布到 GitHub
 
-脚本只构建，不创建标签、上传文件或修改线上版本。以 0.1.1 为例：确认工作区干净、测试和构建成功，且远端 `v0.1.1` 已指向本次构建的提交后，维护者可运行：
+脚本只构建，不创建标签、上传文件或修改线上版本。以 0.1.4 为例：确认工作区干净、测试和构建成功，且远端 `v0.1.4` 已指向本次构建的提交后，维护者可运行：
 
 ```powershell
-gh release create v0.1.1 .\build\cpa-quota-client-windows-amd64.zip .\build\SHA256SUMS.txt --verify-tag --draft --generate-notes
+gh release create v0.1.4 .\build\cpa-quota-client-windows-amd64.zip .\build\SHA256SUMS.txt --verify-tag --draft --generate-notes
 ```
 
-保持 ZIP 名称和根目录的 `cpa-quota-client.exe` 不变，勿套文件夹或重新压缩。`SHA256SUMS.txt` 是与 ZIP 并列的人工核验文件。在草稿确认标签和资产摘要后，运行 `gh release edit v0.1.1 --draft=false --latest --verify-tag` 发布。再核对 [GitHub 最新版元数据](https://api.github.com/repos/Kingderman/cpa-quota-client/releases/latest) 中 `tag_name` 和该 ZIP 的 `assets[].digest`：必须是 `sha256:` 加上与本地校验文件一致的 64 位十六进制摘要。缺失时客户端拒绝安装，不会改用文本校验文件。只提交源码、发布草稿或预发行版都不会触发更新。
+保持 ZIP 名称和根目录的 `cpa-quota-client.exe` 不变，勿套文件夹或重新压缩。`SHA256SUMS.txt` 是与 ZIP 并列的人工核验文件。在草稿确认标签和资产摘要后，运行 `gh release edit v0.1.4 --draft=false --latest --verify-tag` 发布。再核对 [GitHub 最新版元数据](https://api.github.com/repos/Kingderman/cpa-quota-client/releases/latest) 中 `tag_name` 和该 ZIP 的 `assets[].digest`：必须是 `sha256:` 加上与本地校验文件一致的 64 位十六进制摘要。缺失时客户端拒绝安装，不会改用文本校验文件。只提交源码、发布草稿或预发行版都不会触发更新。
+
+#### 发布到 Gitee
+
+1. 同步同一个提交和正式标签（例如 `v0.1.4`）到公开 Gitee 仓库 `thomas-zhong/cpa-quota-client`。仅导入 Git 仓库不会复制 GitHub Releases 附件。
+2. 在「发行版」中基于该标签新建正式版，上传**同一次构建**的 `cpa-quota-client-windows-amd64.zip` 和 `SHA256SUMS.txt`。不要二次打包、更名或把它们只放在源码分支里。
+3. 匿名访问 `https://gitee.com/api/v5/repos/thomas-zhong/cpa-quota-client/releases/latest`，核对 `tag_name`、`prerelease: false` 和两个同标签的附件地址。通过附件地址重新下载，确认两站 ZIP 的 SHA-256 完全相同。若 Gitee 尚未开放匿名访问、只同步了源码、下载要求登录或文件不匹配，该来源无法完成更新。
+
+Gitee 的校验文件用于检测下载损坏或附件错配，不是独立的发行者签名。使用该来源意味着信任对应 Gitee 仓库的发行权限，应严格控制发布权限。
 
 ### 在本机验证界面
 
 **更新功能的验证范围**：Windows 客户端和测试程序已交叉编译，离线测试验证了发布包的校验、解包及暂存。当前构建环境无法运行完整的 Windows 桌面流程；正式发布前仍需在 Windows 上用两份测试版本确认点击检查、替换、重启，以及新版启动失败后恢复旧版。
 
-以下测试只使用合成数据。原生窗口测试使用临时会话目录和回环模拟服务，验证托盘收起与恢复、退出选择、悬浮窗采样与交互、多会话看板、三张指标卡片、折线图选点、额度和价格。预览测试通过程序的绘图代码生成 PNG。悬浮窗覆盖 100%、125%、150%、200% 四档缩放，主界面覆盖前三档，价目表收藏预览覆盖四档。
+以下测试只使用合成数据。原生窗口测试使用临时会话目录、合成的更新检查结果和回环模拟服务，验证双源切换、点击检查和忙碌禁用、托盘收起与恢复、退出选择、悬浮窗采样与交互、多会话看板、三张指标卡片、折线图选点、额度和价格。预览测试通过程序的绘图代码生成 PNG。悬浮窗覆盖 100%、125%、150%、200% 四档缩放，主界面覆盖前三档，价目表收藏预览覆盖四档。
 
 ```powershell
 $env:CPA_CLIENT_SMOKE = '1'

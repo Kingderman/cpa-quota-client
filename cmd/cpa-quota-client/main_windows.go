@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"os"
 	"runtime"
@@ -8,6 +9,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/Kingderman/cpa-quota-client/internal/clientupdate"
 	"github.com/Kingderman/cpa-quota-client/internal/codexstats"
 	"github.com/Kingderman/cpa-quota-client/internal/quotaclient"
 	"github.com/Kingderman/cpa-quota-client/internal/quotafollow"
@@ -66,17 +68,19 @@ type desktop struct {
 	answers chan reply
 	reader  *codexstats.Reader
 	sessionBoard
-	tray        trayState
-	float       floatWindow
-	inspect     *metricView
-	motion      *metricMotion
-	priceMotion *priceMotion
-	updates     chan sessionSample
-	epoch       uint64
-	sampling    bool
-	done        chan struct{}
-	update      updateUI
-	updateReady windows.Handle
+	tray         trayState
+	float        floatWindow
+	inspect      *metricView
+	motion       *metricMotion
+	priceMotion  *priceMotion
+	updates      chan sessionSample
+	epoch        uint64
+	sampling     bool
+	done         chan struct{}
+	updateSource clientupdate.Source
+	checkRelease func(context.Context, string, clientupdate.Source) (*clientupdate.Release, error)
+	update       updateUI
+	updateReady  windows.Handle
 }
 
 var app *desktop
@@ -86,9 +90,10 @@ func newDesktop(dpi int) *desktop {
 		dpi: dpi, page: allPages, fonts: make(map[fontKey]uintptr),
 		provider: quotaclient.HTTPPriceProvider{}, answers: make(chan reply, 4),
 		updates: make(chan sessionSample, 1), done: make(chan struct{}),
+		updateSource: clientupdate.GitHub, checkRelease: clientupdate.Check,
 		settingsIO: settingsIO{
 			readStartup: quotafollow.StartupEnabled, writeStartup: quotafollow.SetStartup,
-			saveConnection: quotaclient.SaveSettings,
+			saveConnection: quotaclient.SaveSettings, saveUpdateSource: quotaclient.SaveUpdateSource,
 		},
 	}
 }
@@ -155,6 +160,7 @@ func main() {
 		return
 	}
 	app.tray.defaultClose = loadCloseChoice()
+	app.updateSource = clientupdate.Source(quotaclient.LoadUpdateSource())
 	app.quotaAmounts = quotaclient.LoadQuotaDisplayAmounts()
 	app.saveQuotaAmounts = quotaclient.SaveQuotaDisplayAmounts
 	if path, err := catalogPreferencesPath(); err == nil {
@@ -505,6 +511,8 @@ func (a *desktop) command(id, code int) {
 		a.selectCloseChoice(closeOptions[id-idCloseAsk])
 	case idSave:
 		a.apply()
+	case idUpdateGitHub, idUpdateGitee:
+		a.selectUpdateSource(id)
 	case idCheckUpdate:
 		a.startUpdate()
 	case idBack:

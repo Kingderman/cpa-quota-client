@@ -193,6 +193,7 @@ func (c *canvas) drawSettings() {
 		msg = "保存设置不会自动查询额度或同步价格。"
 	}
 	c.write(rect{52, 451, 500, 53}, msg, 14, body, left, false, true)
+	c.text(rect{420, 523, 52, 36}, "更新源", -13, body, right)
 }
 
 func (c *canvas) drawToggle(id int, b rect, hot bool) {

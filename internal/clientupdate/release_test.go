@@ -74,20 +74,20 @@ func assertRequest(t *testing.T, r *http.Request, url string, limit time.Duratio
 
 func TestCheckStableOnly(t *testing.T) {
 	var calls int
-	g := githubClient{mockTransport(func(r *http.Request) (*http.Response, error) {
+	g := releaseClient{transport: mockTransport(func(r *http.Request) (*http.Response, error) {
 		calls++
 		assertRequest(t, r, "https://api.github.com/repos/Kingderman/cpa-quota-client/releases/latest", 15*time.Second)
 		return reply(200, fixtureJSON("v0.10", []byte("zip"))), nil
 	})}
-	if r, err := g.check(t.Context(), "0.1-dev"); err == nil || calls != 0 || r != nil {
+	if r, err := g.check(t.Context(), "0.1-dev", GitHub); err == nil || calls != 0 || r != nil {
 		t.Fatal("development build contacted GitHub")
 	}
 	for _, current := range []string{"0.10.0", "v0.10", "0.11", "1.0.1"} {
-		if r, err := g.check(t.Context(), current); err != nil || r != nil {
+		if r, err := g.check(t.Context(), current, GitHub); err != nil || r != nil {
 			t.Fatalf("unexpected downgrade/reinstall for %s", current)
 		}
 	}
-	r, err := g.check(t.Context(), "0.9")
+	r, err := g.check(t.Context(), "0.9", GitHub)
 	if err != nil || r == nil || r.Tag != "v0.10" || calls != 5 {
 		t.Fatal("missed stable upgrade")
 	}
@@ -114,12 +114,12 @@ func TestRejectUntrustedMetadata(t *testing.T) {
 		strings.Replace(valid, "sha256:4", "sha256:X", 1),
 		strings.Replace(valid, `"size":1`, `"size":33554433`, 1),
 	} {
-		g := githubClient{mockTransport(func(*http.Request) (*http.Response, error) {
+		g := releaseClient{transport: mockTransport(func(*http.Request) (*http.Response, error) {
 			resp := reply(200, bad)
 			resp.ContentLength = -1
 			return resp, nil
 		})}
-		if r, err := g.check(t.Context(), "0.1"); err == nil || r != nil {
+		if r, err := g.check(t.Context(), "0.1", GitHub); err == nil || r != nil {
 			t.Fatalf("accepted invalid response: %.200s", bad)
 		}
 	}
@@ -128,26 +128,26 @@ func TestRejectUntrustedMetadata(t *testing.T) {
 func TestCheckNoRetryNoRedirect(t *testing.T) {
 	for _, code := range []int{301, 302, 400, 403, 404, 429, 500} {
 		calls := 0
-		g := githubClient{mockTransport(func(*http.Request) (*http.Response, error) {
+		g := releaseClient{transport: mockTransport(func(*http.Request) (*http.Response, error) {
 			calls++
 			resp := reply(code, "PRIVATE")
 			resp.Header.Set("Location", "https://release-assets.githubusercontent.com/file?PRIVATE")
 			resp.Header.Set("X-RateLimit-Remaining", "0")
 			return resp, nil
 		})}
-		r, err := g.check(t.Context(), "0.1")
+		r, err := g.check(t.Context(), "0.1", GitHub)
 		if calls != 1 || err == nil || r != nil || strings.Contains(err.Error(), "PRIVATE") ||
 			((code == 429 || code == 403) && !errors.Is(err, ErrRateLimited)) {
 			t.Fatalf("HTTP %d was not handled safely", code)
 		}
 	}
-	g := githubClient{mockTransport(func(req *http.Request) (*http.Response, error) {
+	g := releaseClient{transport: mockTransport(func(req *http.Request) (*http.Response, error) {
 		<-req.Context().Done()
 		return nil, req.Context().Err()
 	})}
 	ctx, cancel := context.WithTimeout(t.Context(), time.Millisecond)
 	defer cancel()
-	if _, err := g.check(ctx, "0.1"); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := g.check(ctx, "0.1", GitHub); !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("unexpected timeout: %v", err)
 	}
 }
@@ -160,31 +160,31 @@ func TestAssetRedirects(t *testing.T) {
 		"https://user:pass@release-assets.githubusercontent.com/a", cdn + "/a#fragment",
 	} {
 		calls := 0
-		g := githubClient{mockTransport(func(*http.Request) (*http.Response, error) {
+		g := releaseClient{transport: mockTransport(func(*http.Request) (*http.Response, error) {
 			calls++
 			resp := reply(302, "")
 			resp.Header.Set("Location", dest)
 			return resp, nil
 		})}
-		if _, err := g.fetch(t.Context(), assetURL("v1.0"), 3); calls != 1 || err == nil || strings.Contains(err.Error(), dest) {
+		if _, err := g.fetch(t.Context(), GitHub, assetURL("v1.0"), assetName, 3); calls != 1 || err == nil || strings.Contains(err.Error(), dest) {
 			t.Fatalf("unsafe redirect: %s", dest)
 		}
 	}
-	g := githubClient{mockTransport(func(r *http.Request) (*http.Response, error) {
+	g := releaseClient{transport: mockTransport(func(r *http.Request) (*http.Response, error) {
 		resp := reply(302, "")
 		resp.Header.Set("Location", cdn+"/next?PRIVATE")
 		return resp, nil
 	})}
-	if out, err := g.fetch(t.Context(), assetURL("v1.0"), 3); err == nil || len(out) != 0 || strings.Contains(err.Error(), "PRIVATE") {
+	if out, err := g.fetch(t.Context(), GitHub, assetURL("v1.0"), assetName, 3); err == nil || len(out) != 0 || strings.Contains(err.Error(), "PRIVATE") {
 		t.Fatal("redirect loop must fail without leaking the signed URL")
 	}
 	for _, content := range []string{"AB", "ABC", "ABCD"} {
-		g := githubClient{mockTransport(func(*http.Request) (*http.Response, error) {
+		g := releaseClient{transport: mockTransport(func(*http.Request) (*http.Response, error) {
 			resp := reply(200, content)
 			resp.ContentLength = -1
 			return resp, nil
 		})}
-		got, err := g.fetch(t.Context(), assetURL("v1.0"), 3)
+		got, err := g.fetch(t.Context(), GitHub, assetURL("v1.0"), assetName, 3)
 		if (err == nil) != (len(content) == 3) || (err == nil && !bytes.Equal(got, []byte(content))) {
 			t.Errorf("incorrect size enforcement for %q", content)
 		}
@@ -195,7 +195,7 @@ func TestHTTPSProxyAndOffline(t *testing.T) {
 	// Resolve proxies without dialing any network or reading real proxy credentials.
 	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:8765")
 	t.Setenv("NO_PROXY", "github.com")
-	transport := publicGitHub.transport.(*http.Transport)
+	transport := publicReleases.transport.(*http.Transport)
 	if transport.Proxy == nil {
 		t.Fatal("no proxy resolution configured")
 	}
@@ -210,11 +210,11 @@ func TestHTTPSProxyAndOffline(t *testing.T) {
 		}
 	}
 	calls := 0
-	g := githubClient{mockTransport(func(r *http.Request) (*http.Response, error) {
+	g := releaseClient{transport: mockTransport(func(r *http.Request) (*http.Response, error) {
 		calls++
 		return nil, errors.New("offline: PRIVATE")
 	})}
-	if r, err := g.check(t.Context(), "0.1"); r != nil || err != errRequest || calls != 1 {
+	if r, err := g.check(t.Context(), "0.1", GitHub); r != nil || err != errRequest || calls != 1 {
 		t.Fatal("offline request retried or exposed private diagnostics")
 	}
 }
