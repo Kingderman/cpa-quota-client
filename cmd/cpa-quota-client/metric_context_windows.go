@@ -80,29 +80,29 @@ func (c *canvas) drawBreakdown() {
 	v := c.inspect
 	s := v.task
 	c.box(controls[idBreakdown].bounds, 0, backdrop)
-	c.box(rect{26, 133, 252, 389}, 16, ocean)
-	c.icon("layers", 55, 165, mint)
-	c.text(rect{74, 145, 180, 40}, "上下文窗口", -17, white, left)
-	c.arc(152, 260, 67, 0, 360, 10, 0x315e5e)
+	c.card(rect{26, 133, 252, 389})
+	c.icon("layers", 55, 165, ink)
+	c.text(rect{74, 145, 180, 40}, "上下文窗口", -17, ink, left)
+	c.arc(152, 260, 67, 0, 360, 10, pale)
 	m := metrics(s.Snapshot)[0]
-	c.arc(152, 260, 67, -90, m.percent*3.6, 10, mint)
-	c.number(rect{85, 226, 134, 45}, m.value+m.unit, -29, white, center)
-	c.text(rect{91, 266, 122, 26}, "已占用", 13, 0xc6e8e4, center)
+	c.arc(152, 260, 67, -90, m.percent*3.6, 10, ink)
+	c.number(rect{85, 226, 134, 45}, m.value+m.unit, -29, ink, center)
+	c.text(rect{91, 266, 122, 26}, "已占用", 13, subtle, center)
 	amounts := [3]string{"—", "—", "—"}
 	if s.HasContext {
 		amounts = [3]string{tokens(s.ContextUsed), tokens(max(0, s.ContextWindow-s.ContextUsed)), tokens(s.ContextWindow)}
 	}
-	c.box(rect{47, 352, 210, 1}, 0, 0x35615e)
+	c.box(rect{47, 352, 210, 1}, 0, pale)
 	for i, name := range []string{"已用", "剩余", "窗口上限"} {
 		y := 362 + i*36
-		c.text(rect{47, y, 80, 33}, name, 14, 0xc6e8e4, left)
-		c.number(rect{121, y, 136, 33}, amounts[i], -17, white, right)
+		c.text(rect{47, y, 80, 33}, name, 14, subtle, left)
+		c.number(rect{121, y, 136, 33}, amounts[i], -17, ink, right)
 	}
 	stamp := "等待用量记录"
 	if !s.UsageAt.IsZero() {
 		stamp = "记录于  " + sampleTime(s.UsageAt)
 	}
-	c.text(rect{47, 476, 210, 25}, stamp, 13, 0xc6e8e4, left)
+	c.text(rect{47, 476, 210, 25}, stamp, 13, subtle, left)
 
 	c.card(rect{294, 133, 524, 389})
 	c.text(rect{315, 146, 170, 37}, "已用上下文构成", -17, ink, left)

@@ -83,7 +83,7 @@ func (c *canvas) drawPriceRow(row int, b rect, hot bool) {
 	// 各列可以独立跨行：分隔线和鼠标悬停色都不能横穿合并格。
 	section := func(x1, x2, first, last int) {
 		if hot && first == last {
-			c.box(rect{x1, b.y, x2 - x1, b.h}, 0, 0xf0f8f6)
+			c.box(rect{x1, b.y, x2 - x1, b.h}, 0, backdrop)
 		}
 		if row > 0 && row == first {
 			x := max(49, x1)
@@ -119,20 +119,20 @@ func (c *canvas) drawPriceInfo() {
 	}
 	b := controls[idPriceInfo].bounds
 	c.box(b, 0, backdrop)
-	c.box(rect{26, 136, 792, 97}, 15, ocean)
+	c.card(rect{26, 136, 792, 97})
 	// 极长且没有空格的名称不能依靠 Windows 的分词换行，最多 128 个字符。
 	name := []rune(p.Model)
 	if c.widthOf(p.Model, -17, false) <= 740 {
-		c.text(rect{48, 146, 745, 35}, p.Model, -17, white, left)
+		c.text(rect{48, 146, 745, 35}, p.Model, -17, ink, left)
 	} else {
 		for i := 0; len(name) > 0; i++ {
 			n := min(44, len(name))
-			c.text(rect{48, 141 + i*16, 745, 16}, string(name[:n]), 12, white, left)
+			c.text(rect{48, 141 + i*16, 745, 16}, string(name[:n]), 12, ink, left)
 			name = name[n:]
 		}
 	}
-	c.box(rect{48, 192, 86, 27}, 7, mint)
-	c.text(rect{48, 192, 86, 27}, priceMode(p), -13, ocean, center)
+	c.box(rect{48, 192, 86, 27}, 7, pale)
+	c.text(rect{48, 192, 86, 27}, priceMode(p), -13, body, center)
 	unit := " Token"
 	if p.ContextMode == "" {
 		unit = ""
@@ -142,7 +142,7 @@ func (c *canvas) drawPriceInfo() {
 	if c.widthOf(context, size, false) > 495 {
 		size = 13
 	}
-	c.text(rect{148, 188, 497, 35}, context, size, white, left)
+	c.text(rect{148, 188, 497, 35}, context, size, ink, left)
 	c.drawDiscountBadge(rect{649, 188, 149, 35}, p)
 	c.card(rect{26, 244, 792, 219})
 	items := priceItems(p, c.showRMB)
@@ -181,7 +181,7 @@ func (c *canvas) field(id int, b rect) {
 	frame := border
 	focus, _, _ := getFocus.Call()
 	if focus != 0 && focus == c.handles[id] {
-		frame = green
+		frame = blue
 	}
 	c.box(b, 9, frame)
 	c.box(b.inset(1), 8, white)
@@ -189,9 +189,9 @@ func (c *canvas) field(id int, b rect) {
 
 func (c *canvas) drawSettings() {
 	c.card(rect{26, 95, 792, 418})
-	c.icon("shield", 60, 133, green)
+	c.icon("shield", 60, 133, body)
 	c.text(rect{79, 114, 302, 38}, "服务连接", -18, ink, left)
-	c.icon("sliders", 469, 133, green)
+	c.icon("sliders", 469, 133, body)
 	c.text(rect{490, 114, 292, 38}, "应用偏好", -18, ink, left)
 	c.box(rect{425, 119, 1, 276}, 0, pale)
 	c.text(rect{52, 168, 348, 28}, "CPA 服务器地址", -14, body, left)
@@ -215,12 +215,12 @@ func (c *canvas) drawSettings() {
 func (c *canvas) drawToggle(id int, b rect, hot bool) {
 	index := id - idRemember
 	on := c.checks[index]
-	bg, fg, track := white, ink, color(0xcbd7da)
+	bg, fg, track := white, ink, color(0xcacaca)
 	if hot && c.enabled(id) {
 		bg = backdrop
 	}
 	if on {
-		track = green
+		track = ink
 	}
 	if !c.enabled(id) {
 		fg = subtle

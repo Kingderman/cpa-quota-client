@@ -99,7 +99,7 @@ func quotaRowBoxes(i, count, amountWidth int) (label, bar, value rect) {
 	b := quotaCell(i, count)
 	y := b.y + b.h/2
 	w := min(max(76, amountWidth), b.w-148)
-	return rect{b.x, y - 17, 117, 34}, rect{b.x + 120, y - 4, b.w - w - 124, 8}, rect{b.x + b.w - w, y - 18, w, 36}
+	return rect{b.x, y - 17, 117, 34}, rect{b.x + 120, y - 3, b.w - w - 124, 6}, rect{b.x + b.w - w, y - 18, w, 36}
 }
 
 // 原样展示服务端的十进制文本，只有进度条宽度需要近似值。

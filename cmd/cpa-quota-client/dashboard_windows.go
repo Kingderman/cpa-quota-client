@@ -9,38 +9,52 @@ import (
 )
 
 const (
-	backdrop color = 0xf3f7f8
-	white    color = 0xffffff
-	ink      color = 0x132c37
-	body     color = 0x36515c
-	subtle   color = 0x5e737c
-	border   color = 0xdfe8eb
-	pale     color = 0xeaf1f2
-	green    color = 0x087e71
-	mint     color = 0x88f2cb
-	sea      color = 0xe2f5ef
-	ocean    color = 0x103f40
-	blue     color = 0x3171e3
-	purple   color = 0x7d5ed8
-	amber    color = 0xa95d05
-	red      color = 0xc44545
+	backdrop     color = 0xf8f8f8
+	white        color = 0xffffff
+	ink          color = 0x1b1b1b
+	body         color = 0x454545
+	subtle       color = 0x696969
+	border       color = 0xe2e2e2
+	pale         color = 0xededed
+	green        color = 0x13764b
+	selectedFill color = 0xe9e9e9
+	sea          color = 0xe7f5ec
+	disabledInk  color = 0x929292
+	blue         color = 0x376dc3
+	purple       color = 0x715fae
+	amber        color = 0xa95d05
+	red          color = 0xc44545
 )
 
 func (c *canvas) card(b rect) {
-	c.box(rect{b.x, b.y + 3, b.w, b.h}, 16, 0xeaf0f2)
-	c.box(b, 16, border)
-	c.box(b.inset(1), 15, white)
+	c.box(b, 14, border)
+	c.box(b.inset(1), 13, white)
+}
+
+// 相邻的原生按钮各自裁剪同一条底轨，避免分段之间出现接缝。
+func (c *canvas) segment(b rect, start, end int, selected, hot bool) color {
+	first, last := controls[start].bounds, controls[end].bounds
+	c.box(rect{first.x, first.y, last.x + last.w - first.x, first.h}, 10, pale)
+	if selected {
+		c.box(b.inset(2), 8, border)
+		c.box(b.inset(3), 7, white)
+		return ink
+	}
+	if hot {
+		c.box(b.inset(3), 7, backdrop)
+	}
+	return body
 }
 
 func (c *canvas) drawPage() {
 	c.box(rect{0, 0, pageWidth, pageHeight}, 0, backdrop)
 	c.box(rect{0, 0, pageWidth, 68}, 0, white)
 	c.box(rect{0, 68, pageWidth, 1}, 0, border)
-	c.box(rect{26, 16, 36, 36}, 10, green)
-	c.shape(white, 2.6, 32, 35, 37, 35, 41, 26, 47, 42, 51, 33, 56, 33)
-	c.dot(52, 25, 2, mint)
-	c.number(rect{74, 12, 51, 43}, "CPA", -23, ink, left)
-	c.text(rect{124, 13, 145, 42}, "额度助手", -18, ink, left)
+	c.box(rect{26, 18, 32, 32}, 9, ink)
+	c.shape(white, 2, 34, 28, 40, 34, 34, 40)
+	c.shape(white, 2, 43, 40, 50, 40)
+	c.text(rect{69, 13, 200, 42}, "CPA 额度助手", -17, ink, left)
+	c.box(rect{517, 23, 1, 22}, 0, border)
 	switch c.page {
 	case overview:
 		if c.inspect != nil {
@@ -50,7 +64,7 @@ func (c *canvas) drawPage() {
 		c.drawSessionHeader()
 		if !c.fullList() {
 			c.card(rect{26, 290, 792, 232})
-			c.icon("wallet", 60, 323, green)
+			c.icon("wallet", 60, 323, body)
 			c.text(rect{81, 303, 94, 39}, "可用额度", -18, ink, left)
 			if !c.reading.updated.IsZero() && c.request.cancel == nil {
 				c.text(rect{176, 305, 297, 37}, "查询于  "+sampleTime(c.reading.updated), 13, subtle, left)
@@ -117,14 +131,8 @@ func (c *canvas) drawControl(id int, pressed, focused bool) {
 		c.drawQuota()
 	case id == idQuotaPercent || id == idQuotaAmount:
 		c.box(b, 0, white)
-		bg, fg := backdrop, body
-		if hot || pressed {
-			bg = pale
-		}
-		if (id == idQuotaAmount) == c.quotaAmounts {
-			bg, fg = sea, green
-		}
-		c.box(b.inset(1), 9, bg)
+		selected := (id == idQuotaAmount) == c.quotaAmounts
+		fg := c.segment(b, idQuotaPercent, idQuotaAmount, selected, hot || pressed)
 		c.text(b, controls[id].label, -14, fg, center)
 	case id == idPriceInfo:
 		c.drawPriceInfo()
@@ -145,9 +153,10 @@ func (c *canvas) drawControl(id int, pressed, focused bool) {
 			bg, fg = sea, green
 		}
 		if hot || pressed {
-			bg, fg = green, white
+			bg, fg = border, ink
 		}
-		c.box(b, 10, bg)
+		c.box(b, 9, border)
+		c.box(b.inset(1), 8, bg)
 		x, y := b.x+20, b.y+b.h/2
 		c.box(rect{x - 9, y - 7, 18, 14}, 4, fg)
 		c.box(rect{x - 7, y - 5, 14, 10}, 2, bg)
@@ -161,7 +170,7 @@ func (c *canvas) drawControl(id int, pressed, focused bool) {
 			bg = backdrop
 		}
 		if c.page == page(id-idHome) || pressed {
-			bg, fg = sea, green
+			bg, fg = selectedFill, ink
 		}
 		c.box(b, 10, bg)
 		c.icon([3]string{"grid", "tag", "sliders"}[id-idHome], b.x+22, b.y+18, fg)
@@ -174,17 +183,17 @@ func (c *canvas) drawControl(id int, pressed, focused bool) {
 		c.box(b, 0, bg)
 		fg := ink
 		if id == idQuery || id == idSync || id == idSave {
-			fill := green
+			fill := ink
 			if hot {
-				fill = 0x066e62
+				fill = 0x383838
 			}
 			if pressed {
-				fill = 0x07554e
+				fill = 0x090909
 			}
 			if !c.enabled(id) {
-				fill = 0x638e8b
+				fill = disabledInk
 			}
-			c.box(b, 10, fill)
+			c.box(b, b.h/2, fill)
 			fg = white
 		} else {
 			c.box(b, 9, border)
@@ -197,7 +206,7 @@ func (c *canvas) drawControl(id int, pressed, focused bool) {
 			}
 			c.box(b.inset(1), 8, fill)
 			if !c.enabled(id) {
-				fg = 0x95a7ac
+				fg = disabledInk
 			}
 		}
 		if id == idQuery || id == idSync {
@@ -208,9 +217,9 @@ func (c *canvas) drawControl(id int, pressed, focused bool) {
 		}
 	}
 	if focused {
-		accent := green
-		if id == idSave || id == idQuery || id == idSync || id == idStats {
-			accent = mint
+		accent := blue
+		if id == idSave || id == idQuery || id == idSync {
+			accent = white
 		}
 		c.box(rect{b.x + 10, b.y + b.h - 4, b.w - 20, 2}, 1, accent)
 	}
@@ -307,47 +316,35 @@ func (c *canvas) drawMetricCard(id int, area rect, hot bool) {
 	m := metrics(s)[i]
 	x := area.x
 	b := rect{x, 124, 254, 146}
-	fg, label, caption := ink, body, subtle
-	if i == 0 {
-		fill := ocean
-		if hot {
-			fill = 0x155452
-		}
-		c.box(b, 16, fill)
-		fg, label, caption = white, 0xd4f6eb, 0xb1d9d4
-	} else {
-		c.card(b)
-		if hot {
-			c.box(b, 16, []color{green, blue, purple}[i])
-			c.box(b.inset(2), 14, white)
-		}
-	}
-	arrow := caption
+	c.card(b)
+	arrow := subtle
 	if hot {
-		arrow = label
+		c.box(b, 14, disabledInk)
+		c.box(b.inset(1), 13, backdrop)
+		arrow = ink
 	}
 	c.shape(arrow, 1.8, x+226, 143, x+234, 143, x+234, 151)
 	c.shape(arrow, 1.8, x+224, 153, x+234, 143)
-	c.icon([3]string{"layers", "bolt", "cache"}[i], x+29, 155, [3]color{mint, blue, purple}[i])
-	c.text(rect{x + 48, 141, 174, 28}, m.title, -15, label, left)
+	c.icon([3]string{"layers", "bolt", "cache"}[i], x+29, 155, body)
+	c.text(rect{x + 48, 141, 174, 28}, m.title, 15, body, left)
 	size := -36
 	if c.widthOf(m.value, size, true) > 89 {
 		size = -31
 	}
-	c.number(rect{x + 19, 169, 119, 51}, m.value, size, fg, left)
+	c.number(rect{x + 19, 169, 119, 51}, m.value, size, ink, left)
 	width := c.widthOf(m.value, size, true)
-	c.number(rect{x + 21 + width, 183, 48, 31}, m.unit, -17, label, left)
-	c.text(rect{x + 20, 224, 215, 29}, m.caption, 13, caption, left)
+	c.number(rect{x + 21 + width, 183, 48, 31}, m.unit, 15, subtle, left)
+	c.text(rect{x + 20, 224, 215, 29}, m.caption, 13, subtle, left)
 	switch i {
 	case 0:
-		c.arc(x+196, 192, 32, 0, 360, 7, 0x315e5e)
-		c.arc(x+196, 192, 32, -90, m.percent*3.6, 7, mint)
+		c.arc(x+196, 192, 29, 0, 360, 5, pale)
+		c.arc(x+196, 192, 29, -90, m.percent*3.6, 5, ink)
 	case 1:
 		c.sparkline(rect{x + 159, 175, 72, 37}, s.History)
 	case 2:
 		for j := 0; j < 10; j++ {
-			bar := rect{x + 157 + j*8, 175, 5, 38}
-			c.box(bar, 2, 0xeae6f8)
+			bar := rect{x + 157 + j*8, 177, 4, 34}
+			c.box(bar, 2, pale)
 			fill := int(math.Round(min(1, max(0, m.percent/10-float64(j))) * float64(bar.h)))
 			if fill > 0 {
 				c.box(rect{bar.x, bar.y + bar.h - fill, bar.w, fill}, 2, purple)
@@ -474,7 +471,7 @@ func quotaColor(p float64) color {
 	if p <= 30 {
 		return amber
 	}
-	return green
+	return ink
 }
 
 func (c *canvas) bar(b rect, p float64) {
@@ -491,7 +488,7 @@ func (c *canvas) bar(b rect, p float64) {
 }
 
 func (c *canvas) empty(y int, title, detail string, warning bool) {
-	bg, accent := sea, green
+	bg, accent := pale, ink
 	if warning {
 		bg, accent = 0xffebe8, red
 	}
@@ -501,7 +498,7 @@ func (c *canvas) empty(y int, title, detail string, warning bool) {
 		c.shape(accent, 2.8, 250, y-7, 250, y+1)
 		c.dot(250, y+8, 2, accent)
 	} else {
-		c.box(rect{231, y - 15, 32, 24}, 5, 0x8ad6bf)
+		c.box(rect{231, y - 15, 32, 24}, 5, disabledInk)
 		c.box(rect{237, y - 9, 32, 24}, 5, accent)
 		c.shape(white, 2, 244, y-2, 260, y-2)
 		c.shape(white, 2, 244, y+6, 251, y+6)

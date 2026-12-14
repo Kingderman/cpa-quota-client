@@ -18,12 +18,12 @@ const (
 	hintInset            = 10
 	hintWidth            = 316
 	hintHeight           = 188
-	floatInk       color = 0x091f34
-	floatMuted     color = 0x3f5365
-	floatAccent    color = 0x004d50
-	floatQuiet     color = 0x8298a4
-	floatTrack     color = 0xb8ced4
-	floatDivider   color = 0xbcd2d9
+	floatInk       color = ink
+	floatMuted     color = body
+	floatAccent    color = 0x292929
+	floatQuiet     color = subtle
+	floatTrack     color = 0xcacace
+	floatDivider   color = 0xd5d5d7
 )
 
 type floatView struct {

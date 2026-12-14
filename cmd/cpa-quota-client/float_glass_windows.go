@@ -52,22 +52,22 @@ type glassColor struct{ r, g, b, a float64 }
 
 // u、v 是相对盘面中心的归一化坐标，depth 是从轮廓向内的 DIP。
 // 中央保留浅色衬底，悬浮提示稍厚，以免桌面内容干扰小字。
-// 边缘依次收为蓝青色折射带和窄亮边，光源位于左上方。
+// 边缘依次收为浅灰色折射带和窄亮边，光源位于左上方。
 func glassTint(u, v, depth float64, disc bool) glassColor {
 	light := .5 - .22*u - .28*v
 	// 弧面的入射光比提示窗更集中；中央留给数字，边缘透出更多底色。
 	sky := glassRamp((light - .56 - .065*u*u) * 5)
-	c := glassColor{222 + 29*light, 239 + 14*light, 250 + 5*light, .865 + .045*light}
+	c := glassColor{237 + 16*light, 237 + 16*light, 239 + 16*light, .865 + .045*light}
 	if disc {
-		c = glassColor{216 + 32*sky + 7*light, 237 + 17*sky, 247 + 8*sky, .79 + .11*sky - .055*(u*u+v*v)}
+		c = glassColor{230 + 17*sky + 6*light, 230 + 17*sky + 6*light, 232 + 17*sky + 6*light, .79 + .11*sky - .055*(u*u+v*v)}
 	}
 	if depth >= 4.8 {
 		return c
 	}
 	shoulder := 1 - glassRamp((depth-1.)/3.8)
-	c.r -= shoulder * (78 - 24*light)
+	c.r -= shoulder * (42 - 16*light)
 	c.g -= shoulder * (42 - 16*light)
-	c.b -= shoulder * (20 - 9*light)
+	c.b -= shoulder * (38 - 16*light)
 	c.a -= shoulder * .18
 	// 两个方向的高光错开，避免在小尺寸下变成一圈等粗白线。
 	gleam := glassRamp((light - .6) * 3)
@@ -78,9 +78,9 @@ func glassTint(u, v, depth float64, disc bool) glassColor {
 		// 左上玻璃凸缘较厚，右下沿边缘聚起反光。
 		rim = max(rim, .65*gleam*(1-glassRamp((depth-1.6)/1.6)), .67*flare*(1-glassRamp((depth-2.2)/1.2)))
 	}
-	c.r += (165 + 90*glint - c.r) * rim
-	c.g += (208 + 47*glint - c.g) * rim
-	c.b += (230 + 25*glint - c.b) * rim
+	c.r += (202 + 53*glint - c.r) * rim
+	c.g += (202 + 53*glint - c.g) * rim
+	c.b += (208 + 47*glint - c.b) * rim
 	c.a += (.7 + .3*glint - c.a) * rim
 	return c
 }

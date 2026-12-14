@@ -228,13 +228,8 @@ func (m *metricMotion) render(p float64) bool {
 	}
 	start := controls[m.card].bounds
 	end := rect{26, 134, 254, 86}
-	colorEnd := color(0x174fae)
-	switch m.card {
-	case idStats:
+	if m.card == idStats {
 		end = rect{26, 133, 252, 389}
-		colorEnd = ocean
-	case idCache:
-		colorEnd = 0x603eb4
 	}
 	ramp := func(a, b float64) float64 {
 		u := min(1., max(0., (p-a)/(b-a)))
@@ -247,14 +242,10 @@ func (m *metricMotion) render(p float64) bool {
 		return false
 	}
 
-	// 上下文向下舒展，速度/缓存向左收拢到各自的彩色摘要。
-	start.h -= 4 // 概览控件末尾 4 DIP 留给阴影
+	// 上下文向下舒展，速度/缓存向左收拢到对应摘要。
+	start.h -= 4 // 概览控件末尾 4 DIP 为留白
 	b := rect{lerp(start.x, end.x), lerp(start.y, end.y), lerp(start.w, end.w), lerp(start.h, end.h)}
-	if m.card == idStats {
-		c.box(b, 16, ocean)
-	} else if p < .26 {
-		c.card(b)
-	}
+	c.card(b)
 	copyContent := func(src *canvas, original rect, alpha float64) bool {
 		r := original
 		r.w, r.h = min(b.w, r.w), min(b.h, r.h)
@@ -264,7 +255,7 @@ func (m *metricMotion) render(p float64) bool {
 		return false
 	}
 	if m.card != idStats {
-		c.boxARGB(b, lerp(16, 14), uintptr(colorEnd)|uintptr(math.Round(255*ramp(.11, .26)))<<24)
+
 		return copyContent(m.detail, end, ramp(.205, .335))
 	}
 	// 圆环下方的三行数值和时间戳整行显现，避免伸展时切断字形。

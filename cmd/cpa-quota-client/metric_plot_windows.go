@@ -17,7 +17,6 @@ func (v *metricView) accent() (color, color) {
 
 func (c *canvas) metricButton(id int, b rect, hot bool) {
 	v := c.inspect
-	accent, tint := v.accent()
 	selected := id == v.tab || id == idRange20 && v.short || id == idRange60 && !v.short
 	bg, fg := backdrop, body
 	if id >= idRange20 {
@@ -28,15 +27,15 @@ func (c *canvas) metricButton(id int, b rect, hot bool) {
 		c.box(b, 9, border)
 		fill := white
 		if hot {
-			fill = sea
+			fill = pale
 		}
 		c.box(b.inset(1), 8, fill)
-		c.shape(green, 1.8, b.x+22, b.y+12, b.x+17, b.y+17, b.x+22, b.y+22)
+		c.shape(body, 1.8, b.x+22, b.y+12, b.x+17, b.y+17, b.x+22, b.y+22)
 		c.text(rect{b.x + 26, b.y, b.w - 31, b.h}, "返回", -14, body, center)
 		return
 	}
 	if selected {
-		bg, fg = tint, accent
+		bg, fg = selectedFill, ink
 	} else if hot {
 		bg = pale
 	}
@@ -48,15 +47,14 @@ func (c *canvas) metricButton(id int, b rect, hot bool) {
 			bg = pale
 		}
 		if selected {
-			bg, fg = accent, white
+			bg, fg = ink, white
 		}
 		c.box(b, 8, bg)
 		c.text(b, c.label(id), -13, fg, center)
 		return
 	}
 	if selected || hot {
-		c.box(b, 10, fg)
-		c.box(b.inset(1), 9, bg)
+		c.box(b, 9, bg)
 	}
 	c.text(b, c.label(id), -14, fg, center)
 }
@@ -84,27 +82,17 @@ func (c *canvas) drawMetricPage() {
 		return
 	}
 	speed := v.tab == idSpeedTab
-	accent, tint := v.accent()
+	accent, _ := v.accent()
 	names, values := v.summary()
 	for i := range names {
 		x := 26 + 269*i
 		card := rect{x, 134, 254, 86}
-		label, value := body, ink
-		if i == 0 {
-			bg := color(0x174fae)
-			if !speed {
-				bg = 0x603eb4
-			}
-			c.box(card, 14, bg)
-			label, value = tint, white
-		} else {
-			c.card(card)
-		}
+		c.card(card)
 		if i == 0 {
 			if speed {
-				c.icon("bolt", x+26, 157, label)
+				c.icon("bolt", x+26, 157, accent)
 			} else {
-				c.icon("cache", x+26, 157, label)
+				c.icon("cache", x+26, 157, accent)
 			}
 		} else {
 			d := 1
@@ -114,14 +102,14 @@ func (c *canvas) drawMetricPage() {
 			c.shape(accent, 2, x+26, 157+d*6, x+26, 157-d*6)
 			c.shape(accent, 2, x+21, 157-d, x+26, 157-d*6, x+31, 157-d)
 		}
-		c.text(rect{x + 42, 143, 185, 28}, names[i], -14, label, left)
-		c.number(rect{x + 18, 168, 180, 42}, values[i], -30, value, left)
+		c.text(rect{x + 42, 143, 185, 28}, names[i], -14, body, left)
+		c.number(rect{x + 18, 168, 180, 42}, values[i], -30, ink, left)
 		if values[i] != "—" {
 			unit := "%"
 			if speed {
 				unit = "TPS"
 			}
-			c.number(rect{x + 24 + c.widthOf(values[i], -30, true), 174, 58, 36}, unit, -16, label, left)
+			c.number(rect{x + 24 + c.widthOf(values[i], -30, true), 174, 58, 36}, unit, -16, body, left)
 		}
 	}
 
