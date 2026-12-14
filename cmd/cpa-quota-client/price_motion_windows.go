@@ -40,7 +40,7 @@ func (c *canvas) drawPricePair(cell rect, item priceItem) {
 	}
 	current := rect{cell.x + cell.w - currentW, cell.y, currentW, cell.h}
 	if item.original == "" {
-		c.number(current, item.unit, -size, green, right)
+		c.number(current, item.unit, -size, ink, right)
 		return
 	}
 
@@ -50,7 +50,7 @@ func (c *canvas) drawPricePair(cell rect, item priceItem) {
 	length := int(math.Round(float64(old.w) * line))
 	c.box(rect{old.x, old.y + old.h/2 - 1, length, 1}, 0, originalGray)
 	if opacity > 0 {
-		c.number(current, item.unit, -size, green, right)
+		c.number(current, item.unit, -size, ink, right)
 		if opacity < 1 {
 			c.boxARGB(current, 0, uintptr(white)|uintptr(math.Round(255*(1-opacity)))<<24)
 		}

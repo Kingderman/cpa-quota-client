@@ -255,7 +255,6 @@ func (m *metricMotion) render(p float64) bool {
 		return false
 	}
 	if m.card != idStats {
-
 		return copyContent(m.detail, end, ramp(.205, .335))
 	}
 	// 圆环下方的三行数值和时间戳整行显现，避免伸展时切断字形。

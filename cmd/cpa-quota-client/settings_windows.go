@@ -52,11 +52,10 @@ func (c *canvas) drawCloseOption(id int, b rect, hot bool) {
 		line, fill = disabledInk, backdrop
 	}
 	if selected {
-		line, fill, fg = ink, backdrop, ink
+		line, fill, fg = blue, selectedFill, blueText
 	}
 	c.box(b, 0, white)
-	c.box(b, 9, line)
-	c.box(b.inset(1), 8, fill)
+	c.frame(b, controlRadius, line, fill)
 	if selected {
 		y := b.y + b.h/2
 		c.shape(fg, 1.7, b.x+10, y, b.x+14, y+4, b.x+21, y-4)

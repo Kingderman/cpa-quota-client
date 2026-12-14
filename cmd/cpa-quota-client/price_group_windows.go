@@ -19,12 +19,7 @@ func (c *canvas) drawModelCell(row int, b rect, p quotaclient.Price, g modelSpan
 		c.text(name, p.Model, -14, ink, center)
 	}
 	if row == modeRow {
-		// 圆点和计价文字作为一个整体与模型名居中对齐。
-		tone, label := priceTone(p), priceMode(p)
-		const prefix = 12 // 圆点直径 6，间距 6
-		x := name.x + (name.w-prefix-c.widthOf(label, 12, false))/2
-		c.dot(x+3, modeY, 3, tone)
-		c.text(rect{name.x + prefix, modeY - 12, name.w - prefix, 22}, label, 12, tone, center)
+		c.text(rect{name.x, modeY - 12, name.w, 22}, priceMode(p), 12, subtle, center)
 	}
 }
 
@@ -66,9 +61,9 @@ func (c *canvas) drawTierLabels(labels tierLabels, uniform bool) {
 
 func (c *canvas) drawDiscountBadge(cell rect, p quotaclient.Price) {
 	label := discountText(p)
-	bg, fg := sea, green
+	bg, fg := pale, ink
 	if label == "未提供" || label == "原价" {
-		bg, fg = pale, subtle
+		bg, fg = backdrop, subtle
 	}
 	if label == "未提供" && c.catalog.detail != 0 {
 		label = "折扣未提供"

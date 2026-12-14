@@ -38,11 +38,11 @@ function New-QuotaClientIcon([string]$Path) {
     $sizes = @(16, 20, 24, 32, 40, 48, 64, 96, 128, 256)
     $frames = [Collections.Generic.List[byte[]]]::new()
     $outline = [Drawing.Drawing2D.GraphicsPath]::new()
-    $teal = [Drawing.SolidBrush]::new([Drawing.ColorTranslator]::FromHtml('#087E71'))
-    $mint = [Drawing.SolidBrush]::new([Drawing.ColorTranslator]::FromHtml('#88F2CB'))
+    $surface = [Drawing.SolidBrush]::new([Drawing.ColorTranslator]::FromHtml('#1A1C1F'))
+    $dot = [Drawing.SolidBrush]::new([Drawing.Color]::White)
     $pen = [Drawing.Pen]::new([Drawing.Color]::White, 2.6)
     try {
-        # 以主界面的 36 × 36 标志为画板，每个尺寸单独光栅化。
+        # 以 36 × 36 为图标画板，每个尺寸单独光栅化。
         $outline.AddArc(0, 0, 20, 20, 180, 90)
         $outline.AddArc(16, 0, 20, 20, 270, 90)
         $outline.AddArc(16, 16, 20, 20, 0, 90)
@@ -63,9 +63,9 @@ function New-QuotaClientIcon([string]$Path) {
                 $graphics.SmoothingMode = [Drawing.Drawing2D.SmoothingMode]::AntiAlias
                 $graphics.PixelOffsetMode = [Drawing.Drawing2D.PixelOffsetMode]::HighQuality
                 $graphics.ScaleTransform(($size / 36.0), ($size / 36.0))
-                $graphics.FillPath($teal, $outline)
+                $graphics.FillPath($surface, $outline)
                 $graphics.DrawLines($pen, $points)
-                $graphics.FillEllipse($mint, [single]23.8, [single]6.8, [single]4.4, [single]4.4)
+                $graphics.FillEllipse($dot, [single]23.8, [single]6.8, [single]4.4, [single]4.4)
                 $bitmap.Save($frame, [Drawing.Imaging.ImageFormat]::Png)
                 $frames.Add($frame.ToArray())
             } finally {
@@ -76,8 +76,8 @@ function New-QuotaClientIcon([string]$Path) {
         }
     } finally {
         $pen.Dispose()
-        $mint.Dispose()
-        $teal.Dispose()
+        $dot.Dispose()
+        $surface.Dispose()
         $outline.Dispose()
     }
 

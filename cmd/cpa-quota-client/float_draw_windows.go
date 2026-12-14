@@ -19,11 +19,11 @@ const (
 	hintWidth            = 316
 	hintHeight           = 188
 	floatInk       color = ink
-	floatMuted     color = body
-	floatAccent    color = 0x292929
+	floatMuted     color = 0x4f4f4f
+	floatAccent    color = blueText
 	floatQuiet     color = subtle
-	floatTrack     color = 0xcacace
-	floatDivider   color = 0xd5d5d7
+	floatTrack     color = border
+	floatDivider   color = pale
 )
 
 type floatView struct {
@@ -149,13 +149,13 @@ func (c *canvas) drawFloat(v floatView) {
 			c.arc(floatCenter, floatCenter, floatArcRadius, float64(155+i*20), 10, 2, floatQuiet)
 		}
 	} else {
-		c.arc(floatCenter, floatCenter, floatArcRadius, 150, 240, 3.2, floatTrack)
+		c.arc(floatCenter, floatCenter, floatArcRadius, 150, 240, 3, floatTrack)
 		if sweep > 0 {
-			c.arc(floatCenter, floatCenter, floatArcRadius, 150, sweep, 3.2, mark)
+			c.arc(floatCenter, floatCenter, floatArcRadius, 150, sweep, 3, mark)
 		}
 	}
 	for i, xy := range [][2]int{{23, 54}, {31, 57}, {39, 57}, {47, 54}} {
-		c.cacheDot(xy[0], xy[1], dots[i], mark)
+		c.cacheDot(xy[0], xy[1], dots[i], ink)
 	}
 	// 单行数字与圆心对齐，按实测字宽为四位数留出圆弧两侧的间距。
 	value := v.centerTPS()
@@ -214,5 +214,5 @@ func (c *canvas) drawFloatHint(v floatView) {
 	}
 	c.box(rect{26, 144, 262, 1}, 0, floatDivider)
 	c.text(rect{24, 146, 268, 28}, note, 12, floatMuted, center)
-	c.floatGlass(18, hintInset)
+	c.floatGlass(16, hintInset)
 }
