@@ -20,8 +20,8 @@ func (c *canvas) drawModelCell(row int, b rect, p quotaclient.Price, g modelSpan
 	}
 	if row == modeRow {
 		tone := priceTone(p)
-		c.dot(50, modeY, 3, tone)
-		c.text(rect{59, modeY - 12, 120, 22}, priceMode(p), 12, tone, left)
+		c.dot(name.x+4, modeY, 3, tone)
+		c.text(rect{name.x + 13, modeY - 12, 120, 22}, priceMode(p), 12, tone, left)
 	}
 }
 

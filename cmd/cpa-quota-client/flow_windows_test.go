@@ -170,6 +170,7 @@ func TestHiddenWindowFlow(t *testing.T) {
 	click(idSync)
 	deliver(false)
 	exerciseTierPrices(t)
+	exerciseCatalogControls(t)
 	if syncs.Load() != 3 || queries.Load() != 1 {
 		t.Fatal("切换价档或查看详情不应发起网络请求")
 	}

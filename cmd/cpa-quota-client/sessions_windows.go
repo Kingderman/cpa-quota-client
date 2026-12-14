@@ -223,6 +223,11 @@ func isSessionRow(id int) bool { return id >= idSessionRow && id < idSessionRow+
 
 func (a *desktop) controlBounds(id int) rect {
 	b := controls[id].bounds
+	if isPriceStar(id) {
+		// 一颗星对应当前页内的整个模型，独立于各档详情按钮。
+		g := a.catalog.modelSpan(id - idPriceStar)
+		b.y += (g.last - g.first) * controls[idPriceRow].bounds.h / 2
+	}
 	if id == idPriceCurrency && a.catalog.detail != 0 {
 		b.y, b.h = 86, 36
 	}

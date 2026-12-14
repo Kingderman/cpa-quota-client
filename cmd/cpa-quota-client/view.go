@@ -131,20 +131,19 @@ func newCatalog(raw []quotaclient.Price, updated time.Time) catalog {
 	return catalog{items: items, benchmark: benchmark, updated: updated}
 }
 
-func (c *catalog) filter(term string) {
+func (c *catalog) filterOrdered(term string, prefs catalogPreferences) {
 	term = strings.ToLower(strings.TrimSpace(term))
 	c.index, c.detail = 0, 0
-	if term == "" {
-		c.visible = groupPriceModels(c.items)
-		return
-	}
-	c.visible = nil
-	for _, item := range c.items {
-		if strings.Contains(strings.ToLower(item.Model), term) {
-			c.visible = append(c.visible, item)
+	rows := c.items
+	if term != "" {
+		rows = nil
+		for _, item := range c.items {
+			if strings.Contains(strings.ToLower(item.Model), term) {
+				rows = append(rows, item)
+			}
 		}
 	}
-	c.visible = groupPriceModels(c.visible)
+	c.visible = orderedCatalog(rows, prefs.Sort, prefs.Favorites)
 }
 
 func (c catalog) pages() int { return (len(c.visible) + priceRows - 1) / priceRows }

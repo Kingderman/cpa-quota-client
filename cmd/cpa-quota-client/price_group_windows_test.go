@@ -63,13 +63,13 @@ func TestPriceModelCellRendering(t *testing.T) {
 				c.drawControl(id, false, false)
 				img := previewImage(c)
 				c.close()
-				if i > 0 && (img.RGBAAt(c.x(65), 0).R != 255 || img.RGBAAt(c.x(258), 0).R != 255 ||
+				if i > 0 && (img.RGBAAt(c.x(priceCells[0].x+19), 0).R != 255 || img.RGBAAt(c.x(258), 0).R != 255 ||
 					img.RGBAAt(c.x(480), 0).R != 255 || img.RGBAAt(c.x(530), 0).R == 255) {
 					t.Fatal("组内分隔线应避开合并的模型、折扣和费用倍率三列")
 				}
 				hasTitle := false
 				for y := 0; y < img.Rect.Dy() && !hasTitle; y++ {
-					for x := c.x(46); x < c.x(185); x++ {
+					for x := c.x(priceCells[0].x); x < c.x(priceCells[0].x+priceCells[0].w); x++ {
 						if px := img.RGBAAt(x, y); px.G < 80 && px.B < 80 {
 							hasTitle = true
 							break

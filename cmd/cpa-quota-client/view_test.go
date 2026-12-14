@@ -70,6 +70,11 @@ func TestStatsFormatting(t *testing.T) {
 	}
 }
 
+// 未注入个人偏好的纯数据和预览用例使用默认排序。
+func (c *catalog) filter(term string) {
+	c.filterOrdered(term, catalogPreferences{})
+}
+
 func TestPricePaginationAndFiltering(t *testing.T) {
 	var c catalog
 	for i := 0; i < priceRows; i++ {

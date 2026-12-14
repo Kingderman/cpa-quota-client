@@ -115,6 +115,10 @@ func (c *canvas) drawControl(id int, pressed, focused bool) {
 		c.drawQuota()
 	case id == idPriceInfo:
 		c.drawPriceInfo()
+	case isCatalogOrder(id):
+		c.drawCatalogOrder(id, b, hot || pressed)
+	case isPriceStar(id):
+		c.drawPriceStar(id-idPriceStar, b, hot || pressed)
 	case id >= idPriceRow:
 		c.drawPriceRow(id-idPriceRow, b, hot || pressed)
 	case id >= idRemember && id <= idStartup:

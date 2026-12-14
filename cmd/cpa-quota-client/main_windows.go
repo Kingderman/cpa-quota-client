@@ -34,18 +34,21 @@ type reply struct {
 
 // 除只用于投递的通道和一次只在一个后台任务中使用的 Reader，窗口状态均由消息线程独占。
 type desktop struct {
-	hwnd, instance    uintptr
-	dpi               int
-	fonts             map[fontKey]uintptr
-	handles           [idEnd]uintptr
-	hover             int
-	keyboard, loading bool
-	page, returnPage  page
-	reading           panelReading
-	catalog           catalog
-	showRMB           bool // 价目表的本次运行显示偏好，不改变原始报价。
-	provider          quotaclient.PriceProvider
-	hint              string
+	hwnd, instance     uintptr
+	dpi                int
+	fonts              map[fontKey]uintptr
+	handles            [idEnd]uintptr
+	hover              int
+	keyboard, loading  bool
+	page, returnPage   page
+	reading            panelReading
+	catalog            catalog
+	catalogPrefs       catalogPreferences
+	catalogPrefsPath   string
+	catalogPrefsNotice string
+	showRMB            bool // 价目表的本次运行显示偏好，不改变原始报价。
+	provider           quotaclient.PriceProvider
+	hint               string
 
 	cfg                                     quotaclient.Settings
 	remembered, startupKnown, startupBefore bool
@@ -124,6 +127,11 @@ func main() {
 		return
 	}
 	app.tray.defaultClose = loadCloseChoice()
+	if path, err := catalogPreferencesPath(); err == nil {
+		app.restoreCatalogPreferences(path)
+	} else {
+		app.catalogPrefsNotice = catalogReadWarning
+	}
 	cfg, err := quotaclient.LoadSettings()
 	if err == nil {
 		app.cfg = cfg
@@ -310,7 +318,7 @@ func (a *desktop) command(id, code int) {
 				setText(a.handles[idKey], "")
 			}
 		case id == idFilter && a.page == prices:
-			a.catalog.filter(readText(a.handles[idFilter], 256))
+			a.filterCatalog()
 			a.refresh()
 		}
 		return
@@ -388,6 +396,8 @@ func (a *desktop) command(id, code int) {
 		a.changePage(page(id-idHome), "")
 	case idQuery, idSync:
 		a.fetch()
+	case idOrderNewest, idOrderPriceAsc, idOrderPriceDesc:
+		a.selectCatalogOrder(id)
 	case idPriceCurrency:
 		a.stopPriceMotion()
 		a.showRMB = !a.showRMB
@@ -438,6 +448,8 @@ func (a *desktop) command(id, code int) {
 	default:
 		if isSessionRow(id) {
 			a.openSession(id - idSessionRow)
+		} else if isPriceStar(id) {
+			a.toggleCatalogStar(id - idPriceStar)
 		} else if _, ok := a.catalog.at(id - idPriceRow); ok {
 			a.catalog.detail = a.catalog.index*priceRows + id - idPriceRow + 1
 			a.startPriceMotion()
@@ -563,7 +575,7 @@ func (a *desktop) clearRemote() {
 	// 隐藏页的辅助功能名称也不能留下旧密钥对应的读数。
 	setText(a.handles[idQuota], "")
 	setText(a.handles[idPriceInfo], "")
-	for id := idPriceRow; id < idEnd; id++ {
+	for id := idPriceStar; id < idEnd; id++ {
 		setText(a.handles[id], "")
 	}
 }
@@ -614,7 +626,7 @@ func (a *desktop) collect() {
 				} else {
 					a.catalog = newCatalog(r.items, time.Now())
 				}
-				a.catalog.filter(readText(a.handles[idFilter], 256))
+				a.filterCatalog()
 			} else {
 				a.reading = resultReading(r.data.Rows(), r.err)
 			}

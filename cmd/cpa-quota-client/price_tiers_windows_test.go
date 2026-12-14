@@ -170,6 +170,7 @@ func (a *desktop) previewPriceTiers(t *testing.T, dir string) {
 		MinContextTokens: 9007199254740990, MaxContextTokens: 9007199254740991, InputMilli: 999999, OutputMilli: 1, CacheReadMilli: 1_000_000, CacheCreationMilli: 1500}
 	a.catalog.detail = 0
 	a.catalog.items[0] = p
+	a.catalog.filter("")
 	a.preview(t, dir, "tier-extreme-list")
 	a.catalog.detail = 1
 	a.preview(t, dir, "tier-extreme")

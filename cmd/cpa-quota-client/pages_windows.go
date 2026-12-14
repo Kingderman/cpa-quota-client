@@ -8,7 +8,7 @@ import (
 
 var priceHead = [...]string{"模型 / 计价", "当前折扣", "费用倍率", "上下文长度 (Token)", "原币种"}
 var priceCells = [...]rect{
-	{46, 0, 198, 0}, {250, 0, 120, 0}, {370, 0, 152, 0}, {522, 0, 160, 0}, {690, 0, 70, 0},
+	{77, 0, 167, 0}, {250, 0, 120, 0}, {370, 0, 152, 0}, {522, 0, 160, 0}, {690, 0, 70, 0},
 }
 
 func (c *canvas) drawPrices() {
@@ -18,11 +18,11 @@ func (c *canvas) drawPrices() {
 		c.text(rect{445, 87, 167, 34}, displayPriceCurrency(p, c.showRMB)+"  /  每百万 Token", 14, subtle, right)
 		return
 	}
-	c.text(rect{26, 84, 287, 33}, "模型价目表", -20, ink, left)
-	c.text(rect{26, 116, 410, 25}, "费用倍率仅对比折后基础输入价。点击模型或档位查看单价。", 13, subtle, left)
+	c.text(rect{26, 84, 207, 33}, "模型价目表", -20, ink, left)
+	c.text(rect{26, 116, 207, 25}, "倍率按折后基础输入价计算", 13, subtle, left)
 	if c.shown(idFilter) {
-		c.field(idFilter, rect{450, 96, 224, 38})
-		c.icon("search", 469, 115, subtle)
+		c.field(idFilter, rect{510, 96, 164, 38})
+		c.icon("search", 529, 115, subtle)
 	}
 	c.card(rect{26, 157, 792, 373})
 	for i, b := range priceCells {
@@ -55,8 +55,10 @@ func (c *canvas) drawPrices() {
 	if !cat.updated.IsZero() && c.request.cancel == nil {
 		c.text(rect{28, 533, 346, 30}, "同步于  "+sampleTime(cat.updated), 13, subtle, left)
 	}
-	if len(cat.items) > 0 {
-		c.text(rect{381, 533, 435, 30}, "Ctrl + F 搜索模型", 13, subtle, right)
+	if c.catalogPrefsNotice != "" {
+		c.text(rect{381, 533, 435, 30}, c.catalogPrefsNotice, 13, amber, right)
+	} else if len(cat.items) > 0 {
+		c.text(rect{381, 533, 435, 30}, "点击星标置顶    ·    点击档位查看单价    ·    Ctrl + F 搜索", 13, subtle, right)
 	}
 }
 
