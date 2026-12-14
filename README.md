@@ -6,14 +6,15 @@ Windows x64 原生桌面客户端。打开就能查看本机 Codex 各个会话�
 
 ![CPA 额度助手概览](docs/images/overview.png)
 
-页面截图使用合成数据。实际额度、报价和模型名称取决于你的服务器与本机会话。
+截图使用旧版界面和合成数据。实际额度、报价和模型名称取决于你的服务器与本机会话。
 
 ## 快速使用
 
 1. 解压便携包，双击 `cpa-quota-client.exe`。查看本机 Codex 指标无需填写密钥。
 2. 多个主会话运行时，点击一行选择任务，再点指标卡查看详情。
 3. 要查询额度，在「设置」中填写 CPA 基础地址和 `cum-` 开头的插件 Key，保存后点击「查询额度」。不要填写服务器管理密钥。
-4. 点击「打开悬浮窗」或右键点击托盘图标。拖动仪表外圈可调整位置，客户端会记住开关和位置。
+4. 在「可用额度」选择「百分比」或「金额」。新版使用同次响应的金额上限和余额在本地计算百分比；连接旧服务端时仍可显示它实际提供的数据。
+5. 点击「打开悬浮窗」或右键点击托盘图标。拖动仪表外圈可调整位置，客户端会记住开关和位置。
 
 ## 更新客户端
 
@@ -55,12 +56,12 @@ Windows x64 原生桌面客户端。打开就能查看本机 Codex 各个会话�
 
 ## 从源码构建
 
-在 Windows x64 上使用 Go 1.26+ 和 PowerShell 5.1+。构建正式版需要将 MinGW 的 `windres.exe` 加入 PATH。下面以 0.1.2 为例：
+在 Windows x64 上使用 Go 1.26+ 和 PowerShell 5.1+。构建正式版需要将 MinGW 的 `windres.exe` 加入 PATH。下面以 0.1.3 为例：
 
 ```powershell
 go mod download
 go test ./...
-.\scripts\build-client.ps1 -Version '0.1.2'
+.\scripts\build-client.ps1 -Version '0.1.3'
 ```
 
 脚本生成 `build/cpa-quota-client-windows-amd64.zip` 和 `build/SHA256SUMS.txt`，不自动发布。省略 `-Version` 时只识别当前提交上的正式版本标签；无标签则生成不支持更新的开发版。详见[构建与发布](docs/client-quota.md#从源码构建)及[本机验证指南](docs/client-quota.md#在本机验证界面)。

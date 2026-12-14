@@ -34,6 +34,23 @@ func TestQuotaLayout(t *testing.T) {
 	}
 }
 
+func TestQuotaRowBoxesFitAmounts(t *testing.T) {
+	for n := 2; n <= 6; n++ {
+		for i := 0; i < n; i++ {
+			cell := quotaCell(i, n)
+			oldLabel, oldBar, oldValue := quotaRowBoxes(i, n, 0)
+			for _, measured := range []int{60, 90, 210, 400} {
+				label, bar, value := quotaRowBoxes(i, n, measured)
+				if label != oldLabel || bar.x != oldBar.x || bar.y != oldBar.y || value.y != oldValue.y ||
+					value.x+value.w != cell.x+cell.w || bar.x+bar.w+4 != value.x || bar.w < 24 ||
+					value.w < min(measured, cell.w-148) || value.w < oldValue.w {
+					t.Fatalf("额度数字、标签或进度条边界不正确: %d/%d width=%d: %+v %+v %+v", i, n, measured, label, bar, value)
+				}
+			}
+		}
+	}
+}
+
 func TestReadingReplacesRowsAcrossQueries(t *testing.T) {
 	reading := resultReading([]quotaclient.Row{{Label: "累计花费", Value: "$9223372036854.775807"}}, nil)
 	if len(reading.rows) != 1 || reading.rows[0].Value != "$9223372036854.775807" || reading.status != "" || reading.updated.IsZero() {
@@ -159,5 +176,57 @@ func TestClickAndLateResults(t *testing.T) {
 	}
 	if !g.finish(b) || second.Err() == nil || g.finish(b) {
 		t.Fatal("当前点击必须恰好结束一次")
+	}
+}
+
+func TestQuotaReadingModeAndFallback(t *testing.T) {
+	makeLimit := func(amount string, supported bool) quotaclient.Result {
+		return quotaclient.Result{
+			Limits:          []quotaclient.Limit{{Period: "window", WindowMinutes: 300, RemainingPercent: "0", RemainingUSD: amount}},
+			AmountsIncluded: supported,
+		}
+	}
+	a := quotaResultReading(makeLimit("0.000001", true), nil)
+	if rows, status := a.displayed(false); len(rows) != 1 || rows[0].Value != "0%" || status != "" {
+		t.Fatalf("百分比不是舍入前的金额: %v %q", rows, status)
+	}
+	if rows, status := a.displayed(true); len(rows) != 1 || rows[0].Value != "$0.000001" || status != "" {
+		t.Fatalf("金额未保留原始精度: %v %q", rows, status)
+	}
+	a = quotaResultReading(makeLimit("", false), nil)
+	if rows, status := a.displayed(true); len(rows) != 1 || rows[0].Value != "—" || rows[0].Label != "5 小时剩余" || status != "" || a.rows[0].Value != "0%" {
+		t.Fatalf("旧版缺少金额时应保留同一行，以破折号替换百分比: %v %q", rows, status)
+	}
+	a = quotaResultReading(quotaclient.Result{Limits: []quotaclient.Limit{}, SpentUSD: "5.25"}, nil)
+	if rows, status := a.displayed(true); len(rows) != 1 || rows[0].Label != "累计花费" || status != "" {
+		t.Fatalf("按量计费不是剩余额度: %v %q", rows, status)
+	}
+	a = quotaResultReading(quotaclient.Result{}, errors.New("查询失败"))
+	if rows, status := a.displayed(true); len(rows) != 0 || status != "查询失败" {
+		t.Fatalf("错误后不应展示旧数据: %v %q", rows, status)
+	}
+}
+
+func TestQuotaV2PanelDistinguishesNoMoneyAndExhaustion(t *testing.T) {
+	p := quotaResultReading(quotaclient.Result{QuotaVersion: 2, Limits: []quotaclient.Limit{}}, nil)
+	for _, amount := range []bool{false, true} {
+		if rows, note := p.displayed(amount); len(rows) != 0 || note != "未设置金额额度" || p.updated.IsZero() || p.metered() {
+			t.Fatalf("empty monetary scope: %v %s", rows, note)
+		}
+	}
+	p = quotaResultReading(quotaclient.Result{Limits: []quotaclient.Limit{
+		{Period: "total", RemainingUSD: "0.000001"},
+	}}, nil)
+	if rows, note := p.displayed(false); len(rows) != 1 || rows[0].Value != "暂不可用" || note != "" || p.metered() {
+		t.Fatalf("old money-only result misrepresented as metered or 0%%: %v %s", rows, note)
+	}
+	if rows, note := p.displayed(true); len(rows) != 1 || rows[0].Value != "$0.000001" || note != "" {
+		t.Fatalf("legacy amount no longer available: %v %s", rows, note)
+	}
+	p = quotaResultReading(quotaclient.Result{}, errors.New("额度数据异常"))
+	for _, amount := range []bool{false, true} {
+		if rows, note := p.displayed(amount); len(rows) != 0 || note != "额度数据异常" || !p.updated.IsZero() {
+			t.Fatalf("rejected response retained a reading: %v %s", rows, note)
+		}
 	}
 }

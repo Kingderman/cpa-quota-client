@@ -6,7 +6,7 @@ Windows 版 **CPA 额度助手** 把本机 Codex 会话指标、插件 Key 额�
 
 1. 解压 Windows x64 便携包，双击 `cpa-quota-client.exe`。如旧版仍在运行，请先完全退出旧版。不同版本共用单实例和加密设置。
 2. 在「设置」填写 CPA 基础地址（例如 `https://cpa.example.com` 或本机 `http://127.0.0.1:8317`）及 CPA 插件签发的 `cum-…` Key，点「保存设置」，回到「概览」点「查询额度」。远程服务器须使用 HTTPS。请勿填写宿主管理密钥或 CLIProxyAPI 原生密钥。
-3. 已设限时，每一档显示服务器计算的剩余百分比。只设置了总额度，就只显示总额度。各档均未设限时显示当前 Key 的累计已结算美元金额。切换服务器后须重填 Key。
+3. 在「可用额度」标题右侧选择「百分比」或「金额」。默认百分比，上次选择会保留；同一次查询后可即时切换，原位置的数值会改变，名称和进度条不变。v2 金额由服务器计算，客户端使用同次响应的余额和上限计算百分比；两种视图都只反映金额，不代表 Token、次数或并发仍可用。旧服务端按它实际返回的百分比和金额展示，缺失的数据不推算。
 4. 「价目表」支持固定单价和按上下文长度分档的报价。服务端接入[价目表接口](client-prices.md)后，点「同步价格」拉取报价，按 `Ctrl+F` 搜索模型。列表显示当前折扣、上下文长度、档位费用倍率和输出价格，同一模型的各档可单独点击。点进详情可查看完整模型名、适用范围和单价，或将美元报价按 1 USD = 7 CNY 切换为人民币显示。未接入的服务器会显示未开通提示，不会填入示例价格。
 
 选择记住 Key 后，程序通过当前 Windows 用户的 DPAPI 将地址与密钥一起加密，保存在 `%LOCALAPPDATA%\CPAQuotaPanel\settings.dpapi`。取消记住并保存会移除已保存的 Key。不要把 Key 放入 URL、聊天、截图、脚本或启动项。
@@ -166,46 +166,29 @@ try {
 }
 ```
 
-## API
+## 额度 API
 
 `GET /v0/resource/plugins/cpa-usage-manager/quota`
 
-请求须带一条有效的 `Authorization: Bearer cum-…`。接口只读取该 Key 的额度，不接受指定其他 Key，也不接受宿主原生 Key 或管理密钥。响应禁止缓存，且不含密钥、归属标识、上限原值或请求明细。
+使用当前用户的有效插件 `Authorization: Bearer cum-…`，同时发送 `Accept: application/json` 与 `Cache-Control: no-store`。不带查询参数或旧版金额请求头，不访问管理接口，不随重定向转发 Key。切换显示选项不会查询服务器。
 
-```sh
-printf 'Authorization: Bearer %s\n' "$CPA_CLIENT_KEY" |
-  curl --fail --silent --show-error --header @- "$CPA_BASE_URL/v0/resource/plugins/cpa-usage-manager/quota"
-```
-
-同时设有五小时、每周和并发限额的响应示例
+### v2 金额快照
 
 ```json
 {
-  "five_hour": { "status": "limited", "remaining_percent": 42.5 },
-  "weekly": { "status": "limited", "remaining_percent": 71.2 },
+  "quota_version": 2,
   "limits": [
-    { "period": "window", "window_minutes": 300, "remaining_percent": 42.5 },
-    { "period": "weekly", "remaining_percent": 71.2 },
-    { "period": "concurrent", "remaining_percent": 50 }
+    { "period": "window", "window_minutes": 300, "limit_usd": "20.00", "remaining_usd": "12.345678" },
+    { "period": "weekly", "limit_usd": "200.00", "remaining_usd": "0.00" }
   ]
 }
 ```
 
-- `limits` 始终是数组，按 `window`（时段）、`daily`（日）、`weekly`（周）、`monthly`（月）、`total`（总额）、`concurrent`（并发）的顺序返回已配置的档位。仅 `window` 含 `window_minutes`，取服务器的配置值（默认 300 分钟）。最大并发大于 0 才算已配置。
-- `remaining_percent` 是 0 至 100 的数字，向下保留一位小数。同期设有多种上限时，取金额、Token 和请求次数中剩余比例最小的一项。显式零上限和已耗尽均为 0%。各档按其所属周期计入已结算用量和有效预占，并发只计在途请求。共享模式计算调用方组内用量，独立模式计算当前 Key 用量。
-- 所有档位均未设限时，返回 `limits: []` 和 `spent_usd`。这一字段是当前 Key 自身的累计已结算 USD 金额，以 2 至 6 位小数的十进制字符串返回。它排除在途预占和同组其他 Key 的花费。只设总金额上限时也只返回 `total` 档的百分比。
-- `five_hour` 和 `weekly` 保留给旧客户端。`limited` 表示已设限，`unlimited` 表示这档未设限。`not_five_hour` 表示时段配置为非 300 分钟，且只用于 `five_hour`。后两种状态的旧字段 `remaining_percent` 为 `null`。新客户端连接只提供旧字段的服务器时，只显示其中已设限的比例。没有可显示的旧档位时，提示升级服务器。
-- 时段额度按 `quota.window_start_time`（默认 `"00:00"`）和固定偏移 `quota.cycle_offset_minutes` 划分。300 分钟配置每天从当地 `"07:30"` 开始时，末窗为 03:30 到 07:30，仅 4 小时。更新起点后，时段余额立即按新时段计算。周档仍从当地周一零点开始。查询结果反映 CPA 插件的额度。
-- 查询只读取当前快照，不发送模型请求或建立预占。下一笔请求由服务器按届时可用额度重新判定。失效 Key 返回 401，关闭额度管理或服务暂不可用时返回 503。
-- 使用支持插件资源路由的 CLIProxyAPI 运行模式。启用宿主 `home.enabled` 会关闭资源路由，访问时由宿主返回 404。不要为了查询将管理接口开放给客户端。
+- 服务端确定该 Key（或其额度共享组）的周期和余额，已扣除结算及有效预占。仅返回设有金额上限的 `window`、`daily`、`weekly`、`monthly`、`total` 档位，每档一行。时段由 `window_minutes` 指定，客户端不使用本机时钟重置余额。
+- v2 的上下限字段都是 2–6 位小数的美元字符串。客户端对每档使用该次快照的整数微美元余额除以上限，向下截断到 0.1 个百分点；例如 $12.345678 / $20.00 显示 61.7%。上限和余额均为零时显示 0.0%。金额保留服务端有效小数，正余额截断成 0.0% 不表示已耗尽。
+- `limits: []` 且有 `spent_usd` 时，两种模式都显示当前 Key 的累计已结算花费；无该字段时显示「未设置金额额度」。v2 不显示 Token、次数或并发剩余，金额为正也不保证请求能成功。
+- 无效或不完整的 v2 快照不会回退到旧协议或保留上一份额度；未支持的版本会提示不支持。401 提示检查 Key；404 提示检查资源接口；503 提示服务不可用。客户端不调用模型或创建预占。
 
-所有档位均未设限的响应示例
+### 旧版兼容
 
-```json
-{
-  "five_hour": { "status": "unlimited", "remaining_percent": null },
-  "weekly": { "status": "unlimited", "remaining_percent": null },
-  "limits": [],
-  "spent_usd": "12.345678"
-}
-```
+不带 `quota_version` 的已知旧响应仍可读取：`limits[].remaining_percent` 或旧的 `five_hour`、`weekly` 中返回的比例直接显示。有 `remaining_usd` 时显示原金额，不需要 `amounts_included`；只返回余额而没有百分比或可靠上限的旧档位显示「暂不可用」，不会逆算。只提供百分比的旧服务端会在原位置显示「—」，不把比例当成金额。

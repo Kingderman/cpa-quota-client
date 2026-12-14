@@ -49,7 +49,10 @@ func TestHiddenWindowFlow(t *testing.T) {
 		switch r.RequestURI {
 		case base + "quota":
 			queries.Add(1)
-			fmt.Fprint(w, `{"limits":[{"period":"daily","remaining_percent":42.5}]}`)
+			if r.Header.Get("X-CPA-Include-Quota-Amounts") != "" {
+				t.Error("v2 查询不应使用旧版 opt-in 头")
+			}
+			fmt.Fprint(w, `{"quota_version":2,"limits":[{"period":"daily","limit_usd":"2.90","remaining_usd":"1.234567"}]}`)
 		case base + "prices":
 			if r.Header.Get("X-CPA-Include-Discounts") != "1" || r.Header.Get("X-CPA-Include-Original-Prices") != "1" {
 				t.Error("同步价格时应在同一请求获取当前折扣与原价")
@@ -127,6 +130,18 @@ func TestHiddenWindowFlow(t *testing.T) {
 			t.Fatal("收起后应恢复原额度和查询按钮")
 		}
 	})
+	var savedModes []bool
+	app.saveQuotaAmounts = func(v bool) error { savedModes = append(savedModes, v); return nil }
+	click(idQuotaAmount)
+	if !app.quotaAmounts || readText(app.handles[idQuota], 256) != "今日剩余 $1.234567。" ||
+		!strings.Contains(readText(app.handles[idQuotaAmount], 256), "已选中") {
+		t.Fatal("金额应在同一回包中即时切换，并更新原生读数")
+	}
+	click(idQuotaPercent)
+	if app.quotaAmounts || readText(app.handles[idQuota], 256) != "今日剩余 42.5%。" ||
+		queries.Load() != 1 || len(savedModes) != 2 || !savedModes[0] || savedModes[1] {
+		t.Fatal("切换显示不应重新查询，且应保存用户选择")
+	}
 	click(idPrices)
 	if app.page != prices || syncs.Load() != 0 || app.request.cancel != nil {
 		t.Fatal("进入价目表不应自动同步")

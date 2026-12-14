@@ -162,7 +162,7 @@ func getResource(ctx context.Context, serverURL, apiKey, path string) (*http.Res
 	return resp, nil
 }
 
-// Query 仅由用户触发。密钥只进 Authorization；无 Cookie、重定向、重试循环、自动轮询或客户端换算。
+// Query 仅由用户触发。密钥只进 Authorization；无 Cookie、重定向、重试循环或自动轮询。
 func Query(ctx context.Context, serverURL, apiKey string) (Result, error) {
 	resp, err := getResource(ctx, serverURL, apiKey, quotaPath)
 	if err != nil {

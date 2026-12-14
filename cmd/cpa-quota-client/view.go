@@ -13,10 +13,11 @@ import (
 )
 
 const (
-	pageWidth    = 844
-	pageHeight   = 566
-	priceRows    = 6
-	panelUpgrade = "此版本的服务端没有可显示的额度，请升级 CPA 额度插件。"
+	pageWidth       = 844
+	pageHeight      = 566
+	priceRows       = 6
+	panelUpgrade    = "此版本的服务端没有可显示的额度，请升级 CPA 额度插件。"
+	panelNoMonetary = "未设置金额额度"
 )
 
 type page int
@@ -32,9 +33,11 @@ const (
 type rect struct{ x, y, w, h int }
 
 type panelReading struct {
-	rows    []quotaclient.Row
-	status  string
-	updated time.Time
+	rows            []quotaclient.Row
+	amountRows      []quotaclient.Row
+	status          string
+	updated         time.Time
+	monetaryPercent bool
 }
 
 func resultReading(rows []quotaclient.Row, err error) panelReading {
@@ -47,6 +50,40 @@ func resultReading(rows []quotaclient.Row, err error) panelReading {
 	return panelReading{rows: rows, updated: time.Now()}
 }
 
+func quotaResultReading(result quotaclient.Result, err error) panelReading {
+	if err == nil && result.NoMonetaryLimits() {
+		return panelReading{status: panelNoMonetary, updated: time.Now(), monetaryPercent: true}
+	}
+	reading := resultReading(result.Rows(), err)
+	if reading.status == "" {
+		reading.amountRows = result.AmountRows()
+		reading.monetaryPercent = result.MonetaryPercent()
+	}
+	return reading
+}
+
+func (p panelReading) displayed(amounts bool) ([]quotaclient.Row, string) {
+	if p.status != "" {
+		return nil, p.status
+	}
+	// An unlimited key's cumulative spending is the same in either mode.
+	if !amounts || len(p.rows) == 0 || p.metered() {
+		return p.rows, ""
+	}
+	if len(p.amountRows) != 0 {
+		return p.amountRows, ""
+	}
+	rows := slices.Clone(p.rows)
+	for i := range rows {
+		rows[i].Value = "—"
+	}
+	return rows, ""
+}
+
+func (p panelReading) metered() bool {
+	return len(p.rows) == 1 && p.rows[0].Label == "累计花费"
+}
+
 // 有 1 档时显示主读数，2～3 档时用整行进度条，4～6 档时排成两列。
 func quotaCell(i, count int) rect {
 	cols := 1
@@ -56,6 +93,13 @@ func quotaCell(i, count int) rect {
 	lines := (count + cols - 1) / cols
 	h := 144 / lines
 	return rect{50 + i%cols*388, 366 + (i/cols)*h, 744/cols - (cols-1)*16, h}
+}
+
+func quotaRowBoxes(i, count, amountWidth int) (label, bar, value rect) {
+	b := quotaCell(i, count)
+	y := b.y + b.h/2
+	w := min(max(76, amountWidth), b.w-148)
+	return rect{b.x, y - 17, 117, 34}, rect{b.x + 120, y - 4, b.w - w - 124, 8}, rect{b.x + b.w - w, y - 18, w, 36}
 }
 
 // 原样展示服务端的十进制文本，只有进度条宽度需要近似值。

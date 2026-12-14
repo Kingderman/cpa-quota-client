@@ -51,6 +51,8 @@ const (
 	idUpdateStatus
 	idCheckUpdate
 	idQuery
+	idQuotaPercent
+	idQuotaAmount
 	idStats
 	idSpeed
 	idCache
@@ -80,6 +82,8 @@ var controls = func() [idEnd]control {
 		idSettings:       {allPages, action, "设置", rect{728, 16, 90, 36}},
 		idFloat:          {allPages, action, "打开悬浮窗", rect{394, 16, 118, 36}},
 		idQuery:          {overview, action, "查询额度", rect{666, 304, 128, 38}},
+		idQuotaPercent:   {overview, action, "百分比", rect{482, 304, 85, 38}},
+		idQuotaAmount:    {overview, action, "金额", rect{567, 304, 85, 38}},
 		idSync:           {prices, action, "同步价格", rect{688, 96, 130, 38}},
 		idOrderNewest:    {prices, action, "最新优先", rect{238, 96, 86, 38}},
 		idOrderPriceAsc:  {prices, action, "输入价升序", rect{324, 96, 86, 38}},
@@ -159,7 +163,7 @@ func (a *desktop) shown(id int) bool {
 	switch {
 	case id >= idMetricBack && id <= idBreakdown:
 		return false
-	case id == idQuota || id == idQuery:
+	case id == idQuota || id == idQuery || id == idQuotaPercent || id == idQuotaAmount:
 		return !a.fullList()
 	case id == idSessionExpand:
 		return a.listing() && len(a.sessions) > sessionRows
@@ -223,6 +227,12 @@ func (a *desktop) label(id int) string {
 		return version + "，" + status
 	case id == idCheckUpdate && a.updateBusy():
 		return "请稍候…"
+	case id == idQuotaPercent || id == idQuotaAmount:
+		state := "未选中"
+		if (id == idQuotaAmount) == a.quotaAmounts {
+			state = "已选中"
+		}
+		return "额度显示，" + controls[id].label + "，" + state
 	case id == idQuery && a.request.cancel != nil:
 		return "查询中…"
 	case id == idSync && a.request.cancel != nil:
@@ -269,14 +279,15 @@ func (a *desktop) label(id int) string {
 		if a.request.cancel != nil {
 			return "正在查询额度"
 		}
-		if a.reading.status != "" {
-			return a.reading.status
+		rows, status := a.reading.displayed(a.quotaAmounts)
+		if status != "" {
+			return status
 		}
-		if len(a.reading.rows) == 0 {
+		if len(rows) == 0 {
 			return "尚未查询额度"
 		}
 		var b strings.Builder
-		for _, row := range a.reading.rows {
+		for _, row := range rows {
 			fmt.Fprintf(&b, "%s %s。", row.Label, row.Value)
 		}
 		return b.String()
@@ -412,7 +423,7 @@ func (a *desktop) intercept(m winMsg) bool {
 		a.keyboard = false
 		if a.motion != nil {
 			id := a.fromHandle(m.Window)
-			if id == idQuery || id == idTrend || id == idRange20 || id == idRange60 {
+			if id == idQuery || id == idQuotaPercent || id == idQuotaAmount || id == idTrend || id == idRange20 || id == idRange60 {
 				// 不将点击交给尚未落位的查询按钮或图表。
 				a.stopMetricMotion()
 				return true

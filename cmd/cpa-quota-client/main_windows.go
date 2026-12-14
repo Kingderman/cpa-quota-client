@@ -44,6 +44,8 @@ type desktop struct {
 	keyboard, loading  bool
 	page, returnPage   page
 	reading            panelReading
+	quotaAmounts       bool
+	saveQuotaAmounts   func(bool) error
 	catalog            catalog
 	catalogPrefs       catalogPreferences
 	catalogPrefsPath   string
@@ -153,6 +155,8 @@ func main() {
 		return
 	}
 	app.tray.defaultClose = loadCloseChoice()
+	app.quotaAmounts = quotaclient.LoadQuotaDisplayAmounts()
+	app.saveQuotaAmounts = quotaclient.SaveQuotaDisplayAmounts
 	if path, err := catalogPreferencesPath(); err == nil {
 		app.restoreCatalogPreferences(path)
 	} else {
@@ -443,6 +447,17 @@ func (a *desktop) command(id, code int) {
 		a.changePage(page(id-idHome), "")
 	case idQuery, idSync:
 		a.fetch()
+	case idQuotaPercent, idQuotaAmount:
+		next := id == idQuotaAmount
+		if next != a.quotaAmounts {
+			a.quotaAmounts = next
+			if a.saveQuotaAmounts != nil {
+				if err := a.saveQuotaAmounts(next); err != nil {
+					a.note("无法保存额度显示偏好，本次切换仍然有效。")
+				}
+			}
+			a.refresh()
+		}
 	case idOrderNewest, idOrderPriceAsc, idOrderPriceDesc:
 		a.selectCatalogOrder(id)
 	case idPriceCurrency:
@@ -677,7 +692,7 @@ func (a *desktop) collect() {
 				}
 				a.filterCatalog()
 			} else {
-				a.reading = resultReading(r.data.Rows(), r.err)
+				a.reading = quotaResultReading(r.data, r.err)
 			}
 			a.refresh()
 		default:
