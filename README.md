@@ -66,6 +66,10 @@ go test ./...
 
 脚本生成 `build/cpa-quota-client-windows-amd64.zip` 和 `build/SHA256SUMS.txt`，不自动发布。省略 `-Version` 时只识别当前提交上的正式版本标签；无标签则生成不支持更新的开发版。详见[构建与发布](docs/client-quota.md#从源码构建)及[本机验证指南](docs/client-quota.md#在本机验证界面)。
 
+## 贡献者
+
+- [Yhx888](https://github.com/Yhx888)：在 [PR #5](https://github.com/Kingderman/cpa-quota-client/pull/5) 中统一了 Codex 风格浅色界面，并修复了多档缩放下的边框与线条偏差。
+
 ## 许可
 
 本项目沿用 [MIT 许可证](LICENSE)，保留原作者的版权声明。Windows 便携包内附 Go 和 `golang.org/x/sys` 的许可证。
