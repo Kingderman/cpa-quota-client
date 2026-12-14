@@ -51,8 +51,8 @@ func TestHiddenWindowFlow(t *testing.T) {
 			queries.Add(1)
 			fmt.Fprint(w, `{"limits":[{"period":"daily","remaining_percent":42.5}]}`)
 		case base + "prices":
-			if r.Header.Get("X-CPA-Include-Discounts") != "1" {
-				t.Error("同步价格时未请求当前折扣")
+			if r.Header.Get("X-CPA-Include-Discounts") != "1" || r.Header.Get("X-CPA-Include-Original-Prices") != "1" {
+				t.Error("同步价格时应在同一请求获取当前折扣与原价")
 			}
 			switch syncs.Add(1) {
 			case 1:
@@ -60,6 +60,9 @@ func TestHiddenWindowFlow(t *testing.T) {
 				return
 			case 3:
 				fmt.Fprint(w, tierCatalogJSON)
+				return
+			case 4:
+				fmt.Fprint(w, exactCatalogJSON)
 				return
 			}
 			rows := make([]string, priceRows+1)
@@ -180,6 +183,10 @@ func TestHiddenWindowFlow(t *testing.T) {
 	row = readText(app.handles[idPriceRow], 512)
 	if len(app.catalog.visible) != 1 || !strings.Contains(row, "model-01") || !strings.Contains(row, "费用倍率 —") {
 		t.Fatalf("新报价缺少基准时应保留搜索词并清除旧倍率：%s", row)
+	}
+	exerciseExactPriceDetails(t)
+	if syncs.Load() != 4 || queries.Load() != 1 {
+		t.Fatal("展示原价或切换币种不能额外查询")
 	}
 	click(idSync)
 	deliver(true) // 等服务器已成功返回，再切页，模拟价格消息迟到。

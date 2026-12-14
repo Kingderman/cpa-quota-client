@@ -10,9 +10,86 @@ import (
 	"github.com/Kingderman/cpa-quota-client/internal/quotaclient"
 )
 
+const exactCatalogJSON = `{"items":[
+{"model":"model-01","currency":"USD","input_micro":10000,"output_micro":50000,"cache_read_micro":1000,"cache_creation_micro":12500,
+ "discount":{"global_bps":10000,"model_bps":1000},"original":{"input_micro":100000,"output_micro":500000,"cache_read_micro":10000,"cache_creation_micro":125000}},
+{"model":"legacy","currency":"USD","input_micro":10000,"output_micro":50000,"cache_read_micro":1000,"cache_creation_micro":12500,
+ "discount":{"global_bps":10000,"model_bps":1000}}
+]}`
+
+func exerciseExactPriceDetails(t *testing.T) {
+	t.Helper()
+	click := func(id int) { sendMessage.Call(app.handles[id], 0xf5, 0, 0) }
+	check := func(want ...string) {
+		t.Helper()
+		s := readText(app.handles[idPriceInfo], 1024)
+		for _, v := range want {
+			if !strings.Contains(s, v) || strings.Contains(s, "≈") || strings.Contains(s, "原价约") {
+				t.Fatalf("原生价格详情缺少精确值 %q: %s", v, s)
+			}
+		}
+	}
+	click(idPriceRow)
+	check("USD", "本档原价 0.10，现价 0.01", "本档原价 0.50，现价 0.05", "本档原价 0.01，现价 0.001", "本档原价 0.125，现价 0.0125")
+	click(idPriceCurrency)
+	check("固定汇率 ×7", "本档原价 0.70，现价 0.07", "本档原价 3.50，现价 0.35", "本档原价 0.07，现价 0.007", "本档原价 0.875，现价 0.0875")
+	click(idPriceCurrency)
+	click(idPriceBack)
+	setText(app.handles[idFilter], "legacy")
+	click(idPriceRow)
+	check("本档单价 0.01", "本档单价 0.05", "本档单价 0.001", "本档单价 0.0125")
+	if strings.Contains(readText(app.handles[idPriceInfo], 1024), "本档原价") {
+		t.Fatal("旧服务器仅返回折扣时不能反推原价或沿用上次报价")
+	}
+	click(idPriceBack)
+	setText(app.handles[idFilter], "")
+}
+
+func exactSamplePrice() quotaclient.Price {
+	return quotaclient.Price{
+		Model: "example-mini", Currency: "USD", InputMicro: 10000, OutputMicro: 50000, CacheReadMicro: 1000, CacheCreationMicro: 12500,
+		Discount: &quotaclient.PriceDiscount{GlobalBPS: 10000, ModelBPS: 1000},
+		Original: &quotaclient.OriginalPrice{InputMicro: 100000, OutputMicro: 500000, CacheReadMicro: 10000, CacheCreationMicro: 125000},
+	}
+}
+
+func TestExactPricePresentation(t *testing.T) {
+	p := exactSamplePrice()
+	p.Discount = nil // 两种扩展独立，原价不依赖折扣字段。
+	for _, free := range []bool{false, true} {
+		if free {
+			p.InputMicro, p.OutputMicro, p.CacheReadMicro, p.CacheCreationMicro = 0, 0, 0, 0
+			p.Discount = &quotaclient.PriceDiscount{GlobalBPS: 10000, ModelBPS: 0}
+		}
+		items := priceItems(p, false)
+		if _, title := priceColumnTitles(items); title != "本档原价 / 现价" {
+			t.Fatal(title)
+		}
+		for i, want := range []string{"0.10", "0.50", "0.01", "0.125"} {
+			if items[i].original != want || (free && items[i].unit != "0.00") {
+				t.Fatalf("各类别原价应分开读取（全免 %v）：%+v", free, items)
+			}
+		}
+	}
+	p = exactSamplePrice()
+	for _, orig := range []*quotaclient.OriginalPrice{nil, {InputMicro: p.InputMicro, OutputMicro: p.OutputMicro, CacheReadMicro: p.CacheReadMicro, CacheCreationMicro: p.CacheCreationMicro}} {
+		p.Original = orig
+		items := priceItems(p, false)
+		if _, title := priceColumnTitles(items); title != "本档现价" {
+			t.Fatal(title)
+		}
+		for i, want := range []string{"0.01", "0.05", "0.001", "0.0125"} {
+			if items[i].original != "" || items[i].unit != want {
+				t.Fatalf("原价缺失或相等时只能展示现价：%+v", items)
+			}
+		}
+	}
+}
+
 func TestDiscountPresentation(t *testing.T) {
 	p := quotaclient.Price{Model: "example-pro", Currency: "USD", InputMicro: 720000, InputMilli: 1500,
-		OutputMicro: 720001, CacheReadMicro: 1, Discount: &quotaclient.PriceDiscount{GlobalBPS: 8000, ModelBPS: 9000}}
+		OutputMicro: 720001, CacheReadMicro: 1, Discount: &quotaclient.PriceDiscount{GlobalBPS: 8000, ModelBPS: 9000},
+		Original: &quotaclient.OriginalPrice{InputMicro: 1000000, OutputMicro: 1000001, CacheReadMicro: 1}}
 	a := newDesktop(96)
 	a.page = prices
 	q := p
@@ -30,11 +107,11 @@ func TestDiscountPresentation(t *testing.T) {
 	}
 	a.catalog.detail = 1
 	a.priceMotion = &priceMotion{}
-	if s := a.label(idPriceInfo); !strings.Contains(s, "本档原价约 1.50，现价 1.08") || !strings.Contains(s, "本档原价 1.000001，现价 0.720001") {
+	if s := a.label(idPriceInfo); !strings.Contains(s, "本档原价 1.50，现价 1.08") || !strings.Contains(s, "本档原价 1.000001，现价 0.720001") {
 		t.Fatalf("划线期间仍应能读到原价和完整现价：%s", s)
 	}
 	items := priceItems(p, true)
-	if items[0].original != "≈10.50" || items[0].unit != "7.56" || items[1].original != "7.000007" || items[1].unit != "5.040007" {
+	if items[0].original != "10.50" || items[0].unit != "7.56" || items[1].original != "7.000007" || items[1].unit != "5.040007" {
 		t.Fatalf("原价与现价必须应用相同的档位倍率及汇率：%+v", items)
 	}
 	if items[2].original != "" || items[3].original != "" || items[3].unit != "0.00" {
@@ -106,7 +183,8 @@ func TestDiscountPreviews(t *testing.T) {
 		a.page = prices
 		updated := time.Date(2026, 12, 14, 12, 0, 0, 0, time.Local)
 		p := quotaclient.Price{Model: "example-pro", Currency: "USD", ContextMode: "progressive", MaxContextTokens: 200000,
-			InputMicro: 720000, OutputMicro: 1800000, CacheReadMicro: 90000, CacheCreationMicro: 0, Discount: &quotaclient.PriceDiscount{GlobalBPS: 8000, ModelBPS: 9000}}
+			InputMicro: 720000, OutputMicro: 1800000, CacheReadMicro: 90000, CacheCreationMicro: 0, Discount: &quotaclient.PriceDiscount{GlobalBPS: 8000, ModelBPS: 9000},
+			Original: &quotaclient.OriginalPrice{InputMicro: 1000000, OutputMicro: 2500000, CacheReadMicro: 125000}}
 		q := p
 		q.MinContextTokens, q.MaxContextTokens, q.InputMilli, q.OutputMilli, q.CacheReadMilli = 200001, 0, 1500, 1250, 1500
 		a.catalog = newCatalog([]quotaclient.Price{p, q,
@@ -154,6 +232,11 @@ func TestDiscountPreviews(t *testing.T) {
 		}
 		a.showRMB = true
 		a.preview(t, dir, "discount-rmb")
+		a.showRMB = false
+		a.catalog = newCatalog([]quotaclient.Price{exactSamplePrice()}, updated)
+		a.catalog.filter("")
+		a.catalog.detail = 1
+		a.preview(t, dir, "exact-original")
 		a.freeFonts()
 	}
 }

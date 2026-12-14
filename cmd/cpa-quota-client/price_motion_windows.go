@@ -2,7 +2,6 @@ package main
 
 import (
 	"math"
-	"strings"
 	"time"
 )
 
@@ -15,16 +14,12 @@ const (
 )
 
 func priceColumnTitles(items [4]priceItem) (base, unit string) {
-	base, unit = "基础单价", "本档单价"
 	for _, item := range items {
-		if strings.HasPrefix(item.original, "≈") {
-			return "折后基础价", "本档原价（≈ 表示估算） / 现价"
-		}
 		if item.original != "" {
-			base, unit = "折后基础价", "本档原价 / 现价"
+			return "折后基础价", "本档原价 / 现价"
 		}
 	}
-	return base, unit
+	return "基础单价", "本档现价"
 }
 
 // 先为现价预留位置，再根据两个实际字宽确定原价与划线的位置。长数字一起缩小，
@@ -52,13 +47,8 @@ func (c *canvas) drawPricePair(cell rect, item priceItem) {
 	old := rect{current.x - gap - oldW, cell.y, oldW, cell.h}
 	line, opacity := c.priceMotion.frame()
 	c.number(old, item.original, size-2, originalGray, center)
-	// 不划掉约等号，避免估算值被误认成精确原价。
-	start := old.x
-	if strings.HasPrefix(item.original, "≈") {
-		start += c.widthOf("≈", size-2, true)
-	}
-	length := int(math.Round(float64(old.x+old.w-start) * line))
-	c.box(rect{start, old.y + old.h/2 - 1, length, 1}, 0, originalGray)
+	length := int(math.Round(float64(old.w) * line))
+	c.box(rect{old.x, old.y + old.h/2 - 1, length, 1}, 0, originalGray)
 	if opacity > 0 {
 		c.number(current, item.unit, -size, green, right)
 		if opacity < 1 {

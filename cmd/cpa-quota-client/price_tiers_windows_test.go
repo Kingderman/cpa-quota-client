@@ -9,7 +9,7 @@ import (
 )
 
 const tierCatalogJSON = `{"items":[
-{"model":"example-mini","currency":"USD","input_micro":400000,"output_micro":1600000,"cache_read_micro":40000,"cache_creation_micro":0,"discount":{"global_bps":8000,"model_bps":9000}},
+{"model":"example-mini","currency":"USD","input_micro":400000,"output_micro":1600000,"cache_read_micro":40000,"cache_creation_micro":0,"discount":{"global_bps":8000,"model_bps":9000},"original":{"input_micro":555555,"output_micro":2222222,"cache_read_micro":55555,"cache_creation_micro":0}},
 {"model":"sTANDARD","currency":"USD","input_micro":800000,"output_micro":4000000,"cache_read_micro":80000,"cache_creation_micro":0,"discount":{"global_bps":8000,"model_bps":10000},"context_mode":"whole","context_tiers":[
 {"threshold":128000,"input_milli":2000,"output_milli":1250,"cache_read_milli":1000,"cache_creation_milli":1000}]},
 {"model":"example-large","currency":"USD","input_micro":5000000,"output_micro":12000000,"cache_read_micro":200000,"cache_creation_micro":2500000,"context_mode":"progressive","context_tiers":[
@@ -82,7 +82,7 @@ func exerciseTierPrices(t *testing.T) {
 	check(idPriceRow, "≥ 256,001", "费用倍率 x3.21")
 	click(idPrev)
 	click(idPriceRow)
-	check(idPriceInfo, "统一计价", "7.2 折", "本档原价 0.555555，现价 0.40", "本档原价约 2.222222，现价 1.60")
+	check(idPriceInfo, "统一计价", "7.2 折", "本档原价 0.555555，现价 0.40", "本档原价 2.222222，现价 1.60")
 	if app.shown(idTierNext) || app.shown(idTierPrev) {
 		t.Fatal("统一计价不应显示切换档位按钮")
 	}

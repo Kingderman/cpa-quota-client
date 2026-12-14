@@ -238,18 +238,20 @@ func displayPriceCurrency(p quotaclient.Price, rmb bool) string {
 
 func priceItems(p quotaclient.Price, rmb bool) [4]priceItem {
 	convert := convertPriceToRMB(p, rmb)
-	item := func(label string, micro, milli int64) priceItem {
+	item := func(label string, kind quotaclient.PriceKind, micro, milli int64) priceItem {
 		// 服务器返回的基础单价已经打折，不要对本档价格再打一次折。
 		base := quotaclient.FormatPrice(micro)
 		if convert {
 			base = quotaclient.FormatUSDPriceInCNY(micro, 0)
 		}
-		original, current := p.DisplayPrices(micro, milli, convert)
+		original, current := p.DisplayPrices(kind, convert)
 		return priceItem{label, base, quotaclient.FormatMultiplier(milli), original, current}
 	}
 	return [4]priceItem{
-		item("输入", p.InputMicro, p.InputMilli), item("输出", p.OutputMicro, p.OutputMilli),
-		item("缓存读取", p.CacheReadMicro, p.CacheReadMilli), item("缓存写入", p.CacheCreationMicro, p.CacheCreationMilli),
+		item("输入", quotaclient.PriceInput, p.InputMicro, p.InputMilli),
+		item("输出", quotaclient.PriceOutput, p.OutputMicro, p.OutputMilli),
+		item("缓存读取", quotaclient.PriceCacheRead, p.CacheReadMicro, p.CacheReadMilli),
+		item("缓存写入", quotaclient.PriceCacheCreation, p.CacheCreationMicro, p.CacheCreationMilli),
 	}
 }
 
@@ -272,12 +274,9 @@ func priceDetails(p quotaclient.Price, rmb bool) string {
 	fmt.Fprintf(&b, "%s，当前折扣 %s，%s，上下文长度 %s，每百万 Token（%s）。%s", p.Model, discountText(p), priceMode(p), contextRange(p), currency, priceBasis(p))
 	for _, r := range priceItems(p, rmb) {
 		fmt.Fprintf(&b, "%s 基础价 %s，倍率 %s，", r.label, r.base, r.rate)
-		switch {
-		case strings.HasPrefix(r.original, "≈"):
-			fmt.Fprintf(&b, "本档原价约 %s，现价 %s。", strings.TrimPrefix(r.original, "≈"), r.unit)
-		case r.original != "":
+		if r.original != "" {
 			fmt.Fprintf(&b, "本档原价 %s，现价 %s。", r.original, r.unit)
-		default:
+		} else {
 			fmt.Fprintf(&b, "本档单价 %s。", r.unit)
 		}
 	}

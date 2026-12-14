@@ -38,7 +38,7 @@ Windows x64 原生桌面客户端。打开就能查看本机 Codex 各个会话�
 ![输出速度历史](docs/images/speed.png)
 ![缓存命中率历史](docs/images/cache.png)
 ![模型排序、星标收藏与上下文阶梯价目表](docs/images/catalog-tiers.png)
-![单档价格详情](docs/images/tier-details.png)
+![价格详情：服务端原价和现价](docs/images/tier-details.png)
 ![设置](docs/images/settings-tray.png)
 ![退出选项](docs/images/close-remember.png)
 
