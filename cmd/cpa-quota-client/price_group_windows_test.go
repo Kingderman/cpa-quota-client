@@ -11,7 +11,7 @@ import (
 )
 
 // 使用正式的逐行 DIB 绘制路径验证合并区域的分隔线和文字，
-// 每档的可访问名称与原生点击区域必须仍包含相应的报价。
+// 每档的可访问名称与原生点击区域必须仍包含相应的区间。
 func TestPriceModelCellRendering(t *testing.T) {
 	if os.Getenv("CPA_UI_PREVIEW_DIR") == "" {
 		t.Skip("未启用原生界面预览")
@@ -48,8 +48,8 @@ func TestPriceModelCellRendering(t *testing.T) {
 				c.drawControl(id, false, false)
 				img := previewImage(c)
 				c.close()
-				if i > 0 && (img.RGBAAt(c.x(65), 0).R != 255 || img.RGBAAt(c.x(230), 0).R == 255) {
-					t.Fatal("组内分隔线应从第二列开始")
+				if i > 0 && (img.RGBAAt(c.x(65), 0).R != 255 || img.RGBAAt(c.x(295), 0).R != 255 || img.RGBAAt(c.x(490), 0).R == 255) {
+					t.Fatal("组内分隔线应避开模型和折扣两列")
 				}
 				hasTitle := false
 				for y := 0; y < img.Rect.Dy() && !hasTitle; y++ {

@@ -9,7 +9,7 @@ import (
 )
 
 const tierCatalogJSON = `{"items":[
-{"model":"example-mini","currency":"USD","input_micro":400000,"output_micro":1600000,"cache_read_micro":40000,"cache_creation_micro":0},
+{"model":"example-mini","currency":"USD","input_micro":400000,"output_micro":1600000,"cache_read_micro":40000,"cache_creation_micro":0,"discount":{"global_bps":8000,"model_bps":9000}},
 {"model":"example-large","currency":"USD","input_micro":5000000,"output_micro":12000000,"cache_read_micro":200000,"cache_creation_micro":2500000,"context_mode":"progressive","context_tiers":[
 {"threshold":200000,"input_milli":1500,"output_milli":1250,"cache_read_milli":1500,"cache_creation_milli":1000},
 {"threshold":500000,"input_milli":2000,"output_milli":1500,"cache_read_milli":1800,"cache_creation_milli":1200}]},
@@ -34,9 +34,13 @@ func exerciseTierPrices(t *testing.T) {
 	if app.catalog.pages() != 2 || len(app.catalog.items) != 7 {
 		t.Fatal("多档报价的行数或分页错误")
 	}
-	check(idPriceRow, "统一计价", "全部长度", "0.40")
+	check(idPriceRow, "统一计价", "全部长度", "7.2 折")
 	check(idPriceRow+1, "分段计价", "≤ 200,000")
-	check(idPriceRow+2, "200,001 – 500,000", "1.5×", "7.50", "15.00")
+	check(idPriceRow+2, "200,001 – 500,000", "未提供")
+	if app.shown(idPriceCurrency) || strings.Contains(readText(app.handles[idPriceRow], 512), "0.40") ||
+		strings.ContainsAny(readText(app.handles[idPriceRow+2], 512), "×.") {
+		t.Fatal("一级列表不应显示换算按钮、倍率或金额")
+	}
 	check(idPriceRow+3, "≥ 500,001")
 	check(idPriceRow+4, "整笔计价", "≤ 128,000", "CNY")
 	setText(app.handles[idFilter], "LARGE")
@@ -71,7 +75,7 @@ func exerciseTierPrices(t *testing.T) {
 	check(idPriceRow, "≥ 256,001")
 	click(idPrev)
 	click(idPriceRow)
-	check(idPriceInfo, "统一计价", "0.40")
+	check(idPriceInfo, "统一计价", "7.2 折", "本档原价 0.555555，现价 0.40", "本档原价约 2.222222，现价 1.60")
 	if app.shown(idTierNext) || app.shown(idTierPrev) {
 		t.Fatal("统一计价不应显示切换档位按钮")
 	}
@@ -80,10 +84,12 @@ func exerciseTierPrices(t *testing.T) {
 	// 换算只影响显示，保留筛选、当前档位、翻档范围和同步原值。
 	original := append([]quotaclient.Price(nil), app.catalog.items...)
 	setText(app.handles[idFilter], "large")
+	click(idPriceRow + 1)
 	check(idPriceCurrency, "切换人民币")
 	click(idPriceCurrency)
 	check(idPriceCurrency, "显示原币种")
-	check(idPriceRow+1, "CNY", "固定汇率 ×7", "基础价 35.00", "倍率 1.5×", "本档单价 52.50")
+	check(idPriceInfo, "CNY", "固定汇率 ×7", "基础价 35.00", "倍率 1.5×", "本档单价 52.50")
+	click(idPriceBack)
 	click(idPriceRow + 1)
 	check(idPriceInfo, "200,001 – 500,000", "本档单价 52.50")
 	click(idPriceCurrency)
@@ -95,12 +101,14 @@ func exerciseTierPrices(t *testing.T) {
 		t.Fatal("换算不应清除筛选")
 	}
 	setText(app.handles[idFilter], "")
+	click(idPriceRow + 4)
 	click(idPriceCurrency)
-	check(idPriceRow+4, "CNY", "本档单价 18.00")
-	if cny := readText(app.handles[idPriceRow+4], 1024); strings.Contains(cny, "固定汇率") {
+	check(idPriceInfo, "CNY", "本档单价 18.00")
+	if cny := readText(app.handles[idPriceInfo], 1024); strings.Contains(cny, "固定汇率") {
 		t.Fatal("不应对原始人民币报价再次换算")
 	}
 	click(idPriceCurrency)
+	click(idPriceBack)
 	for i, got := range app.catalog.items {
 		if got != original[i] {
 			t.Fatal("换算不应改写原始报价")
@@ -140,7 +148,6 @@ func (a *desktop) previewPriceTiers(t *testing.T, dir string) {
 	a.catalog.filter("")
 	a.preview(t, dir, "catalog-tiers")
 	a.showRMB = true
-	a.preview(t, dir, "catalog-tiers-rmb")
 	a.catalog.detail = 3
 	a.preview(t, dir, "tier-details-rmb")
 	a.showRMB = false

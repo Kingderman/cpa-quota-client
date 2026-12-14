@@ -194,7 +194,19 @@ func contextRange(p quotaclient.Price) string {
 }
 
 type priceItem struct {
-	label, base, rate, unit string
+	label, base, rate, original, unit string
+}
+
+func discountText(p quotaclient.Price) string {
+	if label := p.DiscountLabel(); label != "" {
+		return label
+	}
+	return "未提供"
+}
+
+// 一级列表只读出辨认报价所需的信息；金额和倍率在打开详情后再公布。
+func priceSummary(p quotaclient.Price) string {
+	return fmt.Sprintf("%s，当前折扣 %s，%s，上下文长度 %s，%s。查看详情", p.Model, discountText(p), priceMode(p), contextRange(p), p.Currency)
 }
 
 func convertPriceToRMB(p quotaclient.Price, rmb bool) bool {
@@ -209,12 +221,15 @@ func displayPriceCurrency(p quotaclient.Price, rmb bool) string {
 }
 
 func priceItems(p quotaclient.Price, rmb bool) [4]priceItem {
+	convert := convertPriceToRMB(p, rmb)
 	item := func(label string, micro, milli int64) priceItem {
-		rate := quotaclient.FormatMultiplier(milli)
-		if convertPriceToRMB(p, rmb) {
-			return priceItem{label, quotaclient.FormatUSDPriceInCNY(micro, 0), rate, quotaclient.FormatUSDPriceInCNY(micro, milli)}
+		// 服务器返回的基础单价已经打折，不要对本档价格再打一次折。
+		base := quotaclient.FormatPrice(micro)
+		if convert {
+			base = quotaclient.FormatUSDPriceInCNY(micro, 0)
 		}
-		return priceItem{label, quotaclient.FormatPrice(micro), rate, quotaclient.FormatTierPrice(micro, milli)}
+		original, current := p.DisplayPrices(micro, milli, convert)
+		return priceItem{label, base, quotaclient.FormatMultiplier(milli), original, current}
 	}
 	return [4]priceItem{
 		item("输入", p.InputMicro, p.InputMilli), item("输出", p.OutputMicro, p.OutputMilli),
@@ -238,9 +253,17 @@ func priceDetails(p quotaclient.Price, rmb bool) string {
 	if convertPriceToRMB(p, rmb) {
 		currency = "CNY，美元按固定汇率 ×7 换算"
 	}
-	fmt.Fprintf(&b, "%s，%s，上下文长度 %s，每百万 Token（%s）。%s", p.Model, priceMode(p), contextRange(p), currency, priceBasis(p))
+	fmt.Fprintf(&b, "%s，当前折扣 %s，%s，上下文长度 %s，每百万 Token（%s）。%s", p.Model, discountText(p), priceMode(p), contextRange(p), currency, priceBasis(p))
 	for _, r := range priceItems(p, rmb) {
-		fmt.Fprintf(&b, "%s 基础价 %s，倍率 %s，本档单价 %s。", r.label, r.base, r.rate, r.unit)
+		fmt.Fprintf(&b, "%s 基础价 %s，倍率 %s，", r.label, r.base, r.rate)
+		switch {
+		case strings.HasPrefix(r.original, "≈"):
+			fmt.Fprintf(&b, "本档原价约 %s，现价 %s。", strings.TrimPrefix(r.original, "≈"), r.unit)
+		case r.original != "":
+			fmt.Fprintf(&b, "本档原价 %s，现价 %s。", r.original, r.unit)
+		default:
+			fmt.Fprintf(&b, "本档单价 %s。", r.unit)
+		}
 	}
 	return b.String()
 }

@@ -22,6 +22,7 @@ const (
 	followTimer = 1
 	statsTimer  = 2
 	metricTimer = 3
+	priceTimer  = 4
 )
 
 type reply struct {
@@ -58,14 +59,15 @@ type desktop struct {
 	answers chan reply
 	reader  *codexstats.Reader
 	sessionBoard
-	tray     trayState
-	float    floatWindow
-	inspect  *metricView
-	motion   *metricMotion
-	updates  chan sessionSample
-	epoch    uint64
-	sampling bool
-	done     chan struct{}
+	tray        trayState
+	float       floatWindow
+	inspect     *metricView
+	motion      *metricMotion
+	priceMotion *priceMotion
+	updates     chan sessionSample
+	epoch       uint64
+	sampling    bool
+	done        chan struct{}
 }
 
 var app *desktop
@@ -223,13 +225,16 @@ func windowProc(h uintptr, m uint32, w, l uintptr) uintptr {
 	case 0x0018: // WM_SHOWWINDOW
 		if w == 0 {
 			a.stopMetricMotion()
+			a.stopPriceMotion()
 		}
 	case 0x001a: // WM_SETTINGCHANGE
-		if a.motion != nil && !metricMotionEnabled() {
+		if (a.motion != nil || a.priceMotion != nil) && !metricMotionEnabled() {
 			a.stopMetricMotion()
+			a.stopPriceMotion()
 		}
 	case wmSize:
 		a.stopMetricMotion()
+		a.stopPriceMotion()
 		if w == 1 { // SIZE_MINIMIZED
 			a.epoch++
 		} else if h == a.hwnd {
@@ -249,6 +254,8 @@ func windowProc(h uintptr, m uint32, w, l uintptr) uintptr {
 		switch w {
 		case metricTimer:
 			a.tickMetricMotion(time.Now())
+		case priceTimer:
+			a.tickPriceMotion(time.Now())
 		case followTimer:
 			if a.following && !a.tray.asking {
 				a.pollHost()
@@ -280,6 +287,7 @@ func windowProc(h uintptr, m uint32, w, l uintptr) uintptr {
 		return 0
 	case wmDestroy:
 		a.stopMetricMotion()
+		a.stopPriceMotion()
 		a.disposeTray()
 		a.request.invalidate()
 		close(a.done)
@@ -381,6 +389,7 @@ func (a *desktop) command(id, code int) {
 	case idQuery, idSync:
 		a.fetch()
 	case idPriceCurrency:
+		a.stopPriceMotion()
 		a.showRMB = !a.showRMB
 		a.refresh()
 	case idFloat:
@@ -431,6 +440,7 @@ func (a *desktop) command(id, code int) {
 			a.openSession(id - idSessionRow)
 		} else if _, ok := a.catalog.at(id - idPriceRow); ok {
 			a.catalog.detail = a.catalog.index*priceRows + id - idPriceRow + 1
+			a.startPriceMotion()
 			a.refresh()
 			a.focus(idPriceBack)
 		}
@@ -446,6 +456,7 @@ func (a *desktop) changePage(next page, hint string) {
 	a.loading = true
 	prev := a.page
 	if prev == prices {
+		a.stopPriceMotion()
 		a.catalog.detail = 0
 	}
 	if prev == overview {
@@ -544,6 +555,7 @@ func (a *desktop) note(text string) {
 
 func (a *desktop) clearRemote() {
 	a.stopMetricMotion()
+	a.stopPriceMotion()
 	a.request.invalidate()
 	a.reading = panelReading{}
 	a.catalog = catalog{}
@@ -632,12 +644,14 @@ func (a *desktop) stepPrice(delta int) {
 	if !a.catalog.canStep(delta) {
 		return
 	}
+	a.stopPriceMotion()
 	a.catalog.detail += delta
 	a.catalog.index = (a.catalog.detail - 1) / priceRows
 	a.refresh()
 }
 
 func (a *desktop) closePriceDetail() {
+	a.stopPriceMotion()
 	row := (a.catalog.detail - 1) % priceRows
 	a.catalog.detail = 0
 	a.refresh()
@@ -645,7 +659,11 @@ func (a *desktop) closePriceDetail() {
 }
 
 func (a *desktop) panelVisible() bool {
-	if a.hwnd == 0 || a.page != overview {
+	return a.page == overview && a.mainVisible()
+}
+
+func (a *desktop) mainVisible() bool {
+	if a.hwnd == 0 {
 		return false
 	}
 	visible, _, _ := isWindowVisible.Call(a.hwnd)

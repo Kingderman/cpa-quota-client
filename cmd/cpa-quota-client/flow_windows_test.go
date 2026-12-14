@@ -51,6 +51,9 @@ func TestHiddenWindowFlow(t *testing.T) {
 			queries.Add(1)
 			fmt.Fprint(w, `{"limits":[{"period":"daily","remaining_percent":42.5}]}`)
 		case base + "prices":
+			if r.Header.Get("X-CPA-Include-Discounts") != "1" {
+				t.Error("同步价格时未请求当前折扣")
+			}
 			switch syncs.Add(1) {
 			case 1:
 				w.WriteHeader(http.StatusNotFound)
@@ -132,9 +135,15 @@ func TestHiddenWindowFlow(t *testing.T) {
 	}
 	click(idSync)
 	deliver(false)
-	if app.catalog.pages() != 2 || app.catalog.status != "" || !strings.Contains(readText(app.handles[idPriceRow], 512), "1.234567") {
-		t.Fatal("价格同步结果未正确进入控件")
+	row := readText(app.handles[idPriceRow], 512)
+	if app.catalog.pages() != 2 || app.catalog.status != "" || !strings.Contains(row, "未提供") || strings.Contains(row, "1.234567") {
+		t.Fatalf("旧版服务应显示折扣未提供，不在列表中透露单价：%s", row)
 	}
+	click(idPriceRow)
+	if !strings.Contains(readText(app.handles[idPriceInfo], 512), "1.234567") {
+		t.Fatal("旧版服务的单价未进入详情控件")
+	}
+	click(idPriceBack)
 	assertCleared := func(start int) {
 		t.Helper()
 		for id := start; id < idEnd; id++ {

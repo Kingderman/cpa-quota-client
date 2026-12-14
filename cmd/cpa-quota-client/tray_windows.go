@@ -305,6 +305,7 @@ func (a *desktop) setFloatVisible(on bool) {
 
 func (a *desktop) requestClose() {
 	a.stopMetricMotion()
+	a.stopPriceMotion()
 	t := &a.tray
 	if t.asking || t.disposed {
 		return

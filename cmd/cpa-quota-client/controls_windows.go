@@ -128,7 +128,7 @@ func (a *desktop) shown(id int) bool {
 		if p, ok := a.catalog.selectedPrice(); ok {
 			return id == idPriceBack || id == idPriceInfo || id == idPriceCurrency || (p.ContextMode != "" && (id == idTierPrev || id == idTierNext))
 		}
-		if id >= idPriceBack && id <= idPriceInfo {
+		if id == idPriceCurrency || (id >= idPriceBack && id <= idPriceInfo) {
 			return false
 		}
 	}
@@ -225,7 +225,7 @@ func (a *desktop) label(id int) string {
 		return ""
 	case id >= idPriceRow:
 		if p, ok := a.catalog.at(id - idPriceRow); ok {
-			return priceDetails(p, a.showRMB)
+			return priceSummary(p)
 		}
 		return ""
 	case id == idQuota:

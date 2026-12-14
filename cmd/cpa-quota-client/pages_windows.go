@@ -6,9 +6,9 @@ import (
 	"github.com/Kingderman/cpa-quota-client/internal/quotaclient"
 )
 
-var priceHead = [...]string{"模型 / 计价", "上下文长度 (Token)", "币种", "输入", "输出", "缓存读取", "缓存写入"}
+var priceHead = [...]string{"模型 / 计价", "当前折扣", "上下文长度 (Token)", "原币种"}
 var priceCells = [...]rect{
-	{46, 0, 143, 0}, {193, 0, 144, 0}, {341, 0, 55, 0}, {398, 0, 88, 0}, {490, 0, 88, 0}, {582, 0, 90, 0}, {676, 0, 90, 0},
+	{46, 0, 235, 0}, {288, 0, 166, 0}, {459, 0, 218, 0}, {690, 0, 70, 0},
 }
 
 func (c *canvas) drawPrices() {
@@ -19,11 +19,7 @@ func (c *canvas) drawPrices() {
 		return
 	}
 	c.text(rect{26, 84, 287, 33}, "模型价目表", -20, ink, left)
-	note := "每百万 Token 单价，分段按长度加权。"
-	if c.showRMB {
-		note = "每百万 Token 单价 · * 1 USD = 7 CNY"
-	}
-	c.text(rect{26, 116, 289, 25}, note, 13, subtle, left)
+	c.text(rect{26, 116, 410, 25}, "点击模型或档位，查看每百万 Token 的单价。", 13, subtle, left)
 	if c.shown(idFilter) {
 		c.field(idFilter, rect{450, 96, 224, 38})
 		c.icon("search", 469, 115, subtle)
@@ -31,11 +27,9 @@ func (c *canvas) drawPrices() {
 	c.card(rect{26, 157, 792, 373})
 	for i, b := range priceCells {
 		b.y, b.h = 157, 41
-		align := right
+		align := center
 		if i == 0 {
 			align = left
-		} else if i == 1 || i == 2 {
-			align = center
 		}
 		c.text(b, priceHead[i], -13, subtle, align)
 	}
@@ -62,7 +56,7 @@ func (c *canvas) drawPrices() {
 		c.text(rect{28, 533, 346, 30}, "同步于  "+sampleTime(cat.updated), 13, subtle, left)
 	}
 	if len(cat.items) > 0 {
-		c.text(rect{381, 533, 435, 30}, "Ctrl + F 搜索模型，点击报价查看基础价与倍率", 13, subtle, right)
+		c.text(rect{381, 533, 435, 30}, "Ctrl + F 搜索模型", 13, subtle, right)
 	}
 }
 
@@ -72,24 +66,34 @@ func (c *canvas) drawPriceRow(row int, b rect, hot bool) {
 		return
 	}
 	g := c.catalog.modelSpan(row)
+	first, last := c.catalog.discountSpan(row, g)
 	c.box(b, 0, white)
 	if hot {
 		highlight := b
 		if g.first != g.last {
 			highlight.x = priceCells[1].x
+			if first != last {
+				highlight.x = priceCells[2].x
+			}
 			highlight.w = b.x + b.w - highlight.x
 		}
 		c.box(highlight, 0, 0xf0f8f6)
 	}
 	if row != 0 {
 		x := 49
-		if row > g.first {
+		if row > first {
+			x = priceCells[2].x
+		} else if row > g.first {
 			x = priceCells[1].x
 		}
 		c.box(rect{x, b.y, 795 - x, 1}, 0, pale)
 	}
 	c.drawModelCell(row, b, p, g)
 	r := priceCells[1]
+	// 合并格可跨两个独立的原生按钮。按整组的绝对坐标绘制，由各自 DIB 裁剪。
+	r.y, r.h = b.y+(first-row)*b.h, (last-first+1)*b.h
+	c.drawDiscountBadge(r, p)
+	r = priceCells[2]
 	interval := contextRange(p)
 	if p.ContextMode == "" {
 		c.text(rect{r.x, b.y, r.w, b.h}, interval, 13, subtle, center)
@@ -103,23 +107,9 @@ func (c *canvas) drawPriceRow(row int, b rect, hot bool) {
 		}
 		c.number(rect{r.x, b.y, r.w, b.h}, interval, size, body, center)
 	}
-	r = priceCells[2]
+	r = priceCells[3]
 	c.box(rect{r.x + 5, b.y + 11, r.w - 10, 24}, 7, pale)
-	c.number(rect{r.x, b.y, r.w, b.h}, displayPriceCurrency(p, c.showRMB), -13, body, center)
-	for i, item := range priceItems(p, c.showRMB) {
-		r := priceCells[i+3]
-		r.y, r.h = b.y, b.h
-		size := 15
-		for size > 11 && c.widthOf(item.unit, size, true) > r.w-5 {
-			size--
-		}
-		if c.widthOf(item.unit, size, true) > r.w-5 {
-			// 不截断或舍入超宽单价，详情页留有完整数字的位置。
-			c.text(r, "查看单价", 12, green, right)
-		} else {
-			c.number(r, item.unit, size, body, right)
-		}
-	}
+	c.number(rect{r.x, b.y, r.w, b.h}, p.Currency, -13, body, center)
 	c.shape(subtle, 1.5, 781, b.y+19, 785, b.y+23, 781, b.y+27)
 }
 
@@ -158,23 +148,36 @@ func (c *canvas) drawPriceInfo() {
 	if p.ContextMode == "" {
 		unit = ""
 	}
-	c.text(rect{148, 188, 650, 35}, "上下文  "+contextRange(p)+unit, 15, white, left)
+	context := "上下文  " + contextRange(p) + unit
+	size := 15
+	if c.widthOf(context, size, false) > 495 {
+		size = 13
+	}
+	c.text(rect{148, 188, 497, 35}, context, size, white, left)
+	c.drawDiscountBadge(rect{649, 188, 149, 35}, p)
 	c.card(rect{26, 244, 792, 219})
-	columns := [...]rect{{48, 250, 115, 32}, {170, 250, 210, 32}, {390, 250, 116, 32}, {516, 250, 275, 32}}
-	for i, heading := range []string{"计费类别", "基础单价", "倍率", "本档单价"} {
+	items := priceItems(p, c.showRMB)
+	base, unitTitle := priceColumnTitles(items)
+	columns := [...]rect{{48, 250, 90, 32}, {142, 250, 182, 32}, {336, 250, 80, 32}, {428, 250, 363, 32}}
+	for i, heading := range []string{"计费类别", base, "倍率", unitTitle} {
 		align := right
 		if i == 0 {
 			align = left
 		}
 		c.text(columns[i], heading, -14, subtle, align)
 	}
-	for i, item := range priceItems(p, c.showRMB) {
+	for i, item := range items {
 		y := 284 + i*42
 		c.box(rect{48, y, 743, 1}, 0, pale)
-		c.text(rect{48, y, 115, 42}, item.label, -15, body, left)
-		c.number(rect{170, y, 210, 42}, item.base, 15, body, right)
-		c.number(rect{390, y, 116, 42}, item.rate, 15, body, right)
-		c.number(rect{516, y, 275, 42}, item.unit, -16, green, right)
+		cell := func(i int) rect { return rect{columns[i].x, y, columns[i].w, 42} }
+		c.text(cell(0), item.label, -15, body, left)
+		size := 15
+		for size > 11 && c.widthOf(item.base, size, true) > columns[1].w-4 {
+			size--
+		}
+		c.number(cell(1), item.base, size, body, right)
+		c.number(cell(2), item.rate, 15, body, right)
+		c.drawPricePair(cell(3), item)
 	}
 	c.text(rect{28, 473, 505, 31}, priceBasis(p), -14, ink, left)
 	if convertPriceToRMB(p, c.showRMB) {
