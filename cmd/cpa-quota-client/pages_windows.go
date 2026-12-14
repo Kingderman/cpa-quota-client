@@ -6,9 +6,9 @@ import (
 	"github.com/Kingderman/cpa-quota-client/internal/quotaclient"
 )
 
-var priceHead = [...]string{"模型 / 计价", "当前折扣", "上下文长度 (Token)", "原币种"}
+var priceHead = [...]string{"模型 / 计价", "当前折扣", "费用倍率", "上下文长度 (Token)", "原币种"}
 var priceCells = [...]rect{
-	{46, 0, 235, 0}, {288, 0, 166, 0}, {459, 0, 218, 0}, {690, 0, 70, 0},
+	{46, 0, 198, 0}, {250, 0, 120, 0}, {370, 0, 152, 0}, {522, 0, 160, 0}, {690, 0, 70, 0},
 }
 
 func (c *canvas) drawPrices() {
@@ -19,7 +19,7 @@ func (c *canvas) drawPrices() {
 		return
 	}
 	c.text(rect{26, 84, 287, 33}, "模型价目表", -20, ink, left)
-	c.text(rect{26, 116, 410, 25}, "点击模型或档位，查看每百万 Token 的单价。", 13, subtle, left)
+	c.text(rect{26, 116, 410, 25}, "费用倍率仅对比折后基础输入价。点击模型或档位查看单价。", 13, subtle, left)
 	if c.shown(idFilter) {
 		c.field(idFilter, rect{450, 96, 224, 38})
 		c.icon("search", 469, 115, subtle)
@@ -44,7 +44,7 @@ func (c *canvas) drawPrices() {
 	case cat.updated.IsZero():
 		c.empty(340, "等待服务器提供价格", "服务端开通价目表后，点击「同步价格」获取报价。", false)
 	case len(cat.items) == 0:
-		c.empty(340, "暂无模型价格", "本次同步成功，服务器尚未发布报价。", false)
+		c.empty(340, "暂无模型价格", "本次同步成功，当前没有可显示的模型报价。", false)
 	case len(cat.visible) == 0:
 		c.empty(340, "未找到匹配的模型", "请更换关键词或清空搜索框。", false)
 	default:
@@ -66,34 +66,32 @@ func (c *canvas) drawPriceRow(row int, b rect, hot bool) {
 		return
 	}
 	g := c.catalog.modelSpan(row)
-	first, last := c.catalog.discountSpan(row, g)
+	first, last := c.catalog.labelSpan(row, g, discountText)
+	ratioFirst, ratioLast := c.catalog.labelSpan(row, g, c.catalog.ratioText)
 	c.box(b, 0, white)
-	if hot {
-		highlight := b
-		if g.first != g.last {
-			highlight.x = priceCells[1].x
-			if first != last {
-				highlight.x = priceCells[2].x
-			}
-			highlight.w = b.x + b.w - highlight.x
+	// 各列可以独立跨行：分隔线和鼠标悬停色都不能横穿合并格。
+	section := func(x1, x2, first, last int) {
+		if hot && first == last {
+			c.box(rect{x1, b.y, x2 - x1, b.h}, 0, 0xf0f8f6)
 		}
-		c.box(highlight, 0, 0xf0f8f6)
-	}
-	if row != 0 {
-		x := 49
-		if row > first {
-			x = priceCells[2].x
-		} else if row > g.first {
-			x = priceCells[1].x
+		if row > 0 && row == first {
+			x := max(49, x1)
+			c.box(rect{x, b.y, min(795, x2) - x, 1}, 0, pale)
 		}
-		c.box(rect{x, b.y, 795 - x, 1}, 0, pale)
 	}
+	section(b.x, priceCells[1].x, g.first, g.last)
+	section(priceCells[1].x, priceCells[2].x, first, last)
+	section(priceCells[2].x, priceCells[3].x, ratioFirst, ratioLast)
+	section(priceCells[3].x, b.x+b.w, row, row)
 	c.drawModelCell(row, b, p, g)
-	r := priceCells[1]
 	// 合并格可跨两个独立的原生按钮。按整组的绝对坐标绘制，由各自 DIB 裁剪。
-	r.y, r.h = b.y+(first-row)*b.h, (last-first+1)*b.h
-	c.drawDiscountBadge(r, p)
-	r = priceCells[2]
+	merged := func(r rect, first, last int) rect {
+		r.y, r.h = b.y+(first-row)*b.h, (last-first+1)*b.h
+		return r
+	}
+	c.drawDiscountBadge(merged(priceCells[1], first, last), p)
+	c.drawRatio(merged(priceCells[2], ratioFirst, ratioLast), c.catalog.ratioText(p))
+	r := priceCells[3]
 	interval := contextRange(p)
 	if p.ContextMode == "" {
 		c.text(rect{r.x, b.y, r.w, b.h}, interval, 13, subtle, center)
@@ -107,7 +105,7 @@ func (c *canvas) drawPriceRow(row int, b rect, hot bool) {
 		}
 		c.number(rect{r.x, b.y, r.w, b.h}, interval, size, body, center)
 	}
-	r = priceCells[3]
+	r = priceCells[4]
 	c.box(rect{r.x + 5, b.y + 11, r.w - 10, 24}, 7, pale)
 	c.number(rect{r.x, b.y, r.w, b.h}, p.Currency, -13, body, center)
 	c.shape(subtle, 1.5, 781, b.y+19, 785, b.y+23, 781, b.y+27)

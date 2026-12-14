@@ -20,13 +20,13 @@ func TestDiscountPresentation(t *testing.T) {
 	a.catalog.items = []quotaclient.Price{p, p, q}
 	a.catalog.filter("")
 	for i, want := range [][2]int{{0, 1}, {0, 1}, {2, 2}} {
-		first, last := a.catalog.discountSpan(i, a.catalog.modelSpan(i))
+		first, last := a.catalog.labelSpan(i, a.catalog.modelSpan(i), discountText)
 		if [2]int{first, last} != want {
 			t.Fatalf("相同折扣的合并范围有误：第 %d 行为 %d–%d", i, first, last)
 		}
 	}
 	if s := a.label(idPriceRow); !strings.Contains(s, "7.2 折") || strings.Contains(s, "1.08") || strings.Contains(s, "0.72") {
-		t.Fatalf("一级列表只应提供对应的折扣：%s", s)
+		t.Fatalf("一级列表应提供对应的折扣，不列出金额：%s", s)
 	}
 	a.catalog.detail = 1
 	a.priceMotion = &priceMotion{}
@@ -39,6 +39,27 @@ func TestDiscountPresentation(t *testing.T) {
 	}
 	if items[2].original != "" || items[3].original != "" || items[3].unit != "0.00" {
 		t.Fatal("零价、未实际降价的项目不能绘制虚假原价或省略现价")
+	}
+}
+
+func TestCatalogMergesDiscountAndRatioIndependently(t *testing.T) {
+	p := quotaclient.Price{Model: "same", Currency: "USD", InputMicro: 1_000_000}
+	q := quotaclient.Price{Model: "same", Currency: "CNY", InputMicro: 14_000_000}
+	for _, sameRatio := range []bool{true, false} {
+		if sameRatio {
+			q.InputMicro = 7_000_000
+			q.Discount = &quotaclient.PriceDiscount{GlobalBPS: 8000, ModelBPS: 10000}
+		} else {
+			q.InputMicro, q.Discount = 14_000_000, nil
+		}
+		c := newCatalog([]quotaclient.Price{p, q, {Model: "standard", Currency: "USD", InputMicro: 1_000_000}}, time.Now())
+		c.filter("")
+		g := c.modelSpan(0)
+		_, discountEnd := c.labelSpan(0, g, discountText)
+		_, ratioEnd := c.labelSpan(0, g, c.ratioText)
+		if (ratioEnd == 1) != sameRatio || (discountEnd == 1) == sameRatio {
+			t.Fatal("同一模型不同币种的折扣和费用倍率应分别按相同值合并")
+		}
 	}
 }
 
@@ -83,17 +104,18 @@ func TestDiscountPreviews(t *testing.T) {
 	for _, dpi := range []int{96, 120, 144, 192} {
 		a := newDesktop(dpi)
 		a.page = prices
-		a.catalog.updated = time.Date(2026, 12, 14, 12, 0, 0, 0, time.Local)
+		updated := time.Date(2026, 12, 14, 12, 0, 0, 0, time.Local)
 		p := quotaclient.Price{Model: "example-pro", Currency: "USD", ContextMode: "progressive", MaxContextTokens: 200000,
 			InputMicro: 720000, OutputMicro: 1800000, CacheReadMicro: 90000, CacheCreationMicro: 0, Discount: &quotaclient.PriceDiscount{GlobalBPS: 8000, ModelBPS: 9000}}
 		q := p
 		q.MinContextTokens, q.MaxContextTokens, q.InputMilli, q.OutputMilli, q.CacheReadMilli = 200001, 0, 1500, 1250, 1500
-		a.catalog.items = []quotaclient.Price{p, q,
-			{Model: "example-mini", Currency: "USD", InputMicro: 1200000, Discount: &quotaclient.PriceDiscount{GlobalBPS: 8000, ModelBPS: 10000}},
+		a.catalog = newCatalog([]quotaclient.Price{p, q,
+			{Model: "example-mini", Currency: "USD", InputMicro: 360000, Discount: &quotaclient.PriceDiscount{GlobalBPS: 8000, ModelBPS: 10000}},
 			{Model: "example-max", Currency: "CNY", InputMicro: 18000000, Discount: &quotaclient.PriceDiscount{GlobalBPS: 10000, ModelBPS: 10000}},
 			{Model: "example-free", Currency: "USD", Discount: &quotaclient.PriceDiscount{GlobalBPS: 10000, ModelBPS: 0}},
 			{Model: "example-legacy", Currency: "CNY", InputMicro: 11000000},
-		}
+			{Model: "standard", Currency: "USD", InputMicro: 720000},
+		}, updated)
 		a.catalog.filter("")
 		a.preview(t, dir, "discount-list")
 		a.catalog.detail = 2

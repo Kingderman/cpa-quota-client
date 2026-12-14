@@ -25,21 +25,34 @@ func (c *canvas) drawModelCell(row int, b rect, p quotaclient.Price, g modelSpan
 	}
 }
 
-// 同一模型可能有不同原币种的报价。只有连续且展示折扣相同的档位可以共享徽标。
-func (c catalog) discountSpan(row int, g modelSpan) (first, last int) {
+// 同一模型的不同原币报价可能折扣相同而费用倍率不同，反之亦然。
+// 两列分别合并当前页内连续且显示值相同的单元格。
+func (c catalog) labelSpan(row int, g modelSpan, format func(quotaclient.Price) string) (first, last int) {
 	first, last = row, row
 	label := func(i int) string {
 		p, _ := c.at(i)
-		return discountText(p)
+		return format(p)
 	}
-	discount := label(row)
-	for first > g.first && label(first-1) == discount {
+	value := label(row)
+	for first > g.first && label(first-1) == value {
 		first--
 	}
-	for last < g.last && label(last+1) == discount {
+	for last < g.last && label(last+1) == value {
 		last++
 	}
 	return first, last
+}
+
+func (c *canvas) drawRatio(cell rect, label string) {
+	if label == "—" {
+		c.number(cell, label, 14, subtle, center)
+		return
+	}
+	size := 15
+	for size > 10 && c.widthOf(label, -size, true) > cell.w-4 {
+		size--
+	}
+	c.number(cell, label, -size, ink, center)
 }
 
 func (c *canvas) drawDiscountBadge(cell rect, p quotaclient.Price) {

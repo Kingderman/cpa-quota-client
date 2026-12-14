@@ -609,13 +609,10 @@ func (a *desktop) collect() {
 				continue
 			}
 			if a.page == prices {
-				a.catalog = catalog{}
 				if r.err != nil {
-					a.catalog.status = r.err.Error()
-					a.catalog.unavailable = errors.Is(r.err, quotaclient.ErrPricesUnavailable)
+					a.catalog = catalog{status: r.err.Error(), unavailable: errors.Is(r.err, quotaclient.ErrPricesUnavailable)}
 				} else {
-					a.catalog.updated = time.Now()
-					a.catalog.items = r.items
+					a.catalog = newCatalog(r.items, time.Now())
 				}
 				a.catalog.filter(readText(a.handles[idFilter], 256))
 			} else {

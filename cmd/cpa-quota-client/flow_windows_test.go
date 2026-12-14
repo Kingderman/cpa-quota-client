@@ -173,6 +173,13 @@ func TestHiddenWindowFlow(t *testing.T) {
 	if syncs.Load() != 3 || queries.Load() != 1 {
 		t.Fatal("切换价档或查看详情不应发起网络请求")
 	}
+	setText(app.handles[idFilter], "model-01")
+	click(idSync)
+	deliver(false)
+	row = readText(app.handles[idPriceRow], 512)
+	if len(app.catalog.visible) != 1 || !strings.Contains(row, "model-01") || !strings.Contains(row, "费用倍率 —") {
+		t.Fatalf("新报价缺少基准时应保留搜索词并清除旧倍率：%s", row)
+	}
 	click(idSync)
 	deliver(true) // 等服务器已成功返回，再切页，模拟价格消息迟到。
 	if app.page != overview || app.request.cancel != nil || len(app.reading.rows) != 1 || app.reading.rows[0].Value != "42.5%" || queries.Load() != 1 {

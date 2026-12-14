@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -114,11 +115,20 @@ func sampleTime(t time.Time) string {
 
 type catalog struct {
 	items, visible []quotaclient.Price
+	benchmark      quotaclient.PriceBenchmark
 	index          int
 	detail         int // 当前筛选结果中的一基序号，0 表示展示价目表。
 	status         string
 	unavailable    bool
 	updated        time.Time
+}
+
+// 先用同步得到的完整报价确定本次基准，再把全部参考档移出可见数据源。
+// 搜索、分页和详情只处理其余报价，且不会因搜索词改变基准。
+func newCatalog(raw []quotaclient.Price, updated time.Time) catalog {
+	benchmark := quotaclient.NewPriceBenchmark(raw)
+	items := slices.DeleteFunc(slices.Clone(raw), quotaclient.Price.IsStandard)
+	return catalog{items: items, benchmark: benchmark, updated: updated}
 }
 
 func (c *catalog) filter(term string) {
@@ -204,9 +214,16 @@ func discountText(p quotaclient.Price) string {
 	return "未提供"
 }
 
-// 一级列表只读出辨认报价所需的信息；金额和倍率在打开详情后再公布。
-func priceSummary(p quotaclient.Price) string {
-	return fmt.Sprintf("%s，当前折扣 %s，%s，上下文长度 %s，%s。查看详情", p.Model, discountText(p), priceMode(p), contextRange(p), p.Currency)
+func (c catalog) ratioText(p quotaclient.Price) string {
+	if ratio := c.benchmark.Label(p); ratio != "" {
+		return ratio
+	}
+	return "—"
+}
+
+// 列表只比较折后基础输入价，具体金额和各类别的档位倍率留在详情页。
+func (c catalog) priceSummary(p quotaclient.Price) string {
+	return fmt.Sprintf("%s，当前折扣 %s，费用倍率 %s（按折后基础输入价），%s，上下文长度 %s，%s。查看详情", p.Model, discountText(p), c.ratioText(p), priceMode(p), contextRange(p), p.Currency)
 }
 
 func convertPriceToRMB(p quotaclient.Price, rmb bool) bool {

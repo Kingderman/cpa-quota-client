@@ -10,6 +10,8 @@ import (
 
 const tierCatalogJSON = `{"items":[
 {"model":"example-mini","currency":"USD","input_micro":400000,"output_micro":1600000,"cache_read_micro":40000,"cache_creation_micro":0,"discount":{"global_bps":8000,"model_bps":9000}},
+{"model":"sTANDARD","currency":"USD","input_micro":800000,"output_micro":4000000,"cache_read_micro":80000,"cache_creation_micro":0,"discount":{"global_bps":8000,"model_bps":10000},"context_mode":"whole","context_tiers":[
+{"threshold":128000,"input_milli":2000,"output_milli":1250,"cache_read_milli":1000,"cache_creation_milli":1000}]},
 {"model":"example-large","currency":"USD","input_micro":5000000,"output_micro":12000000,"cache_read_micro":200000,"cache_creation_micro":2500000,"context_mode":"progressive","context_tiers":[
 {"threshold":200000,"input_milli":1500,"output_milli":1250,"cache_read_milli":1500,"cache_creation_milli":1000},
 {"threshold":500000,"input_milli":2000,"output_milli":1500,"cache_read_milli":1800,"cache_creation_milli":1200}]},
@@ -34,19 +36,24 @@ func exerciseTierPrices(t *testing.T) {
 	if app.catalog.pages() != 2 || len(app.catalog.items) != 7 {
 		t.Fatal("多档报价的行数或分页错误")
 	}
-	check(idPriceRow, "统一计价", "全部长度", "7.2 折")
+	check(idPriceRow, "统一计价", "全部长度", "7.2 折", "费用倍率 x0.5（按折后基础输入价）")
 	check(idPriceRow+1, "分段计价", "≤ 200,000")
-	check(idPriceRow+2, "200,001 – 500,000", "未提供")
+	check(idPriceRow+2, "200,001 – 500,000", "未提供", "费用倍率 x6.25")
 	if app.shown(idPriceCurrency) || strings.Contains(readText(app.handles[idPriceRow], 512), "0.40") ||
-		strings.ContainsAny(readText(app.handles[idPriceRow+2], 512), "×.") {
-		t.Fatal("一级列表不应显示换算按钮、倍率或金额")
+		strings.Contains(readText(app.handles[idPriceRow+2], 512), "×") {
+		t.Fatal("一级列表不应显示换算按钮、档位倍率或金额")
 	}
 	check(idPriceRow+3, "≥ 500,001")
-	check(idPriceRow+4, "整笔计价", "≤ 128,000", "CNY")
+	check(idPriceRow+4, "整笔计价", "≤ 128,000", "CNY", "费用倍率 x3.21")
+	setText(app.handles[idFilter], "standard")
+	if app.catalog.pages() != 0 || app.shown(idPriceRow) || readText(app.handles[idPriceRow], 512) != "" {
+		t.Fatal("基准模型的任何档位都不能通过搜索进入列表")
+	}
 	setText(app.handles[idFilter], "LARGE")
 	if len(app.catalog.visible) != 3 {
 		t.Fatal("模型过滤应完整保留所有档位")
 	}
+	check(idPriceRow+1, "费用倍率 x6.25")
 	click(idPriceRow + 1)
 	if !app.shown(idPriceInfo) || app.shown(idSync) || app.shown(idFilter) {
 		t.Fatal("未显示独立的价格详情")
@@ -72,7 +79,7 @@ func exerciseTierPrices(t *testing.T) {
 	if app.catalog.index != 1 || !app.shown(idPriceRow) {
 		t.Fatal("跨页翻档后应定位到末档所在页")
 	}
-	check(idPriceRow, "≥ 256,001")
+	check(idPriceRow, "≥ 256,001", "费用倍率 x3.21")
 	click(idPrev)
 	click(idPriceRow)
 	check(idPriceInfo, "统一计价", "7.2 折", "本档原价 0.555555，现价 0.40", "本档原价约 2.222222，现价 1.60")
@@ -90,6 +97,7 @@ func exerciseTierPrices(t *testing.T) {
 	check(idPriceCurrency, "显示原币种")
 	check(idPriceInfo, "CNY", "固定汇率 ×7", "基础价 35.00", "倍率 1.5×", "本档单价 52.50")
 	click(idPriceBack)
+	check(idPriceRow+1, "费用倍率 x6.25")
 	click(idPriceRow + 1)
 	check(idPriceInfo, "200,001 – 500,000", "本档单价 52.50")
 	click(idPriceCurrency)

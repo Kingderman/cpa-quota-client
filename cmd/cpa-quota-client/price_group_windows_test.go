@@ -27,6 +27,21 @@ func TestPriceModelCellRendering(t *testing.T) {
 		a := newDesktop(dpi)
 		a.page = prices
 		a.catalog.updated = time.Date(2026, 12, 13, 10, 0, 0, 0, time.Local)
+		c := a.newCanvas(a.controlBounds(idPriceRow))
+		if c == nil {
+			t.Fatal("DIB 创建失败")
+		}
+		for i, s := range priceHead {
+			if c.widthOf(s, -13, false) > priceCells[i].w {
+				t.Errorf("%d DPI：标题 %q 超出列宽", dpi, s)
+			}
+		}
+		// 64 位微单位换算后最多 20 位整数，或 19 位整数加两位小数。
+		if c.widthOf("x9223372036854775807.99", -10, true) > priceCells[2].w-4 ||
+			c.widthOf("9.9980001 折", -14, false)+24 > priceCells[1].w {
+			t.Errorf("%d DPI：极端倍率或折扣超出列宽", dpi)
+		}
+		c.close()
 		for n := 1; n <= priceRows; n++ {
 			p := quotaclient.Price{Model: "Test-Model", Currency: "USD", ContextMode: "whole", InputMicro: 1000000, MaxContextTokens: int64(n * 100)}
 			if n > 1 {
@@ -48,8 +63,9 @@ func TestPriceModelCellRendering(t *testing.T) {
 				c.drawControl(id, false, false)
 				img := previewImage(c)
 				c.close()
-				if i > 0 && (img.RGBAAt(c.x(65), 0).R != 255 || img.RGBAAt(c.x(295), 0).R != 255 || img.RGBAAt(c.x(490), 0).R == 255) {
-					t.Fatal("组内分隔线应避开模型和折扣两列")
+				if i > 0 && (img.RGBAAt(c.x(65), 0).R != 255 || img.RGBAAt(c.x(258), 0).R != 255 ||
+					img.RGBAAt(c.x(480), 0).R != 255 || img.RGBAAt(c.x(530), 0).R == 255) {
+					t.Fatal("组内分隔线应避开合并的模型、折扣和费用倍率三列")
 				}
 				hasTitle := false
 				for y := 0; y < img.Rect.Dy() && !hasTitle; y++ {

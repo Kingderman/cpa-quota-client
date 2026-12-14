@@ -2,10 +2,42 @@ package main
 
 import (
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/Kingderman/cpa-quota-client/internal/quotaclient"
 )
+
+func TestPriceCatalogReferenceIsNeverAnOffer(t *testing.T) {
+	base := quotaclient.Price{Model: "Standard", Currency: "USD", InputMicro: 2_000_000}
+	other := quotaclient.Price{Model: "standard-plus", Currency: "USD", InputMicro: 1_000_000}
+	raw := []quotaclient.Price{base, other}
+	for range priceRows - 1 {
+		raw = append(raw, quotaclient.Price{Model: "another", Currency: "CNY", InputMicro: 14_000_000})
+	}
+	c := newCatalog(raw, time.Now())
+	c.filter("")
+	if raw[0] != base || len(c.items) != priceRows || c.pages() != 1 || c.ratioText(c.visible[1]) != "x1" {
+		t.Fatal("基准档不能改动原始报价或挤占分页")
+	}
+	c.filter("Standard")
+	c.detail = 1
+	if p, ok := c.selectedPrice(); !ok || p != other || len(c.visible) != 1 || !strings.Contains(c.priceSummary(p), "费用倍率 x0.5") {
+		t.Fatal("搜索应保留可点击的近似名称及其相对倍率")
+	}
+	c = newCatalog(raw[:1], time.Now())
+	c.filter("")
+	if len(c.items) != 0 || c.pages() != 0 {
+		t.Fatal("仅收到基准时应显示空列表")
+	}
+	raw[0].InputMicro = 0
+	c = newCatalog(raw, time.Now())
+	c.filter("plus")
+	if p, ok := c.at(0); !ok || p != other || c.ratioText(p) != "—" {
+		t.Fatal("基准价为零时应保留报价但不显示虚假倍率")
+	}
+}
 
 func TestPriceModelGroups(t *testing.T) {
 	rows := []quotaclient.Price{
