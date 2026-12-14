@@ -15,13 +15,16 @@ import (
 )
 
 const (
-	title       = "CPA 额度助手"
-	className   = "CPAQuotaClientWindow.v1"
-	maxURL      = 2048
-	maxKey      = 512
-	followTimer = 1
-	statsTimer  = 2
-	metricTimer = 3
+	title            = "CPA 额度助手"
+	className        = "CPAQuotaClientWindow.v1"
+	maxURL           = 2048
+	maxKey           = 512
+	followTimer      = 1
+	statsTimer       = 2
+	metricTimer      = 3
+	priceTimer       = 4
+	wmAppUpdate      = 0x8000 + 20
+	wmAppUpdateReady = 0x8000 + 21
 )
 
 type reply struct {
@@ -33,18 +36,21 @@ type reply struct {
 
 // 除只用于投递的通道和一次只在一个后台任务中使用的 Reader，窗口状态均由消息线程独占。
 type desktop struct {
-	hwnd, instance    uintptr
-	dpi               int
-	fonts             map[fontKey]uintptr
-	handles           [idEnd]uintptr
-	hover             int
-	keyboard, loading bool
-	page, returnPage  page
-	reading           panelReading
-	catalog           catalog
-	showRMB           bool // 价目表的本次运行显示偏好，不改变原始报价。
-	provider          quotaclient.PriceProvider
-	hint              string
+	hwnd, instance     uintptr
+	dpi                int
+	fonts              map[fontKey]uintptr
+	handles            [idEnd]uintptr
+	hover              int
+	keyboard, loading  bool
+	page, returnPage   page
+	reading            panelReading
+	catalog            catalog
+	catalogPrefs       catalogPreferences
+	catalogPrefsPath   string
+	catalogPrefsNotice string
+	showRMB            bool // 价目表的本次运行显示偏好，不改变原始报价。
+	provider           quotaclient.PriceProvider
+	hint               string
 
 	cfg                                     quotaclient.Settings
 	remembered, startupKnown, startupBefore bool
@@ -58,14 +64,17 @@ type desktop struct {
 	answers chan reply
 	reader  *codexstats.Reader
 	sessionBoard
-	tray     trayState
-	float    floatWindow
-	inspect  *metricView
-	motion   *metricMotion
-	updates  chan sessionSample
-	epoch    uint64
-	sampling bool
-	done     chan struct{}
+	tray        trayState
+	float       floatWindow
+	inspect     *metricView
+	motion      *metricMotion
+	priceMotion *priceMotion
+	updates     chan sessionSample
+	epoch       uint64
+	sampling    bool
+	done        chan struct{}
+	update      updateUI
+	updateReady windows.Handle
 }
 
 var app *desktop
@@ -85,10 +94,28 @@ func newDesktop(dpi int) *desktop {
 func main() {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
+	if len(os.Args) > 1 && os.Args[1] == "--apply-staged-update" {
+		runUpdateHelper(os.Args[2:])
+		return
+	}
 	follow := len(os.Args) == 2 && os.Args[1] == "--follow-chatgpt"
-	if len(os.Args) != 1 && !follow {
+	restart := parseUpdateRestart(os.Args[1:])
+	if restart == nil && len(os.Args) > 1 && os.Args[1] == "--update-restarted" {
+		return
+	}
+	if restart != nil {
+		follow = restart.follow
+		defer windows.CloseHandle(restart.ready)
+		defer windows.CloseHandle(restart.helper)
+	} else if len(os.Args) != 1 && !follow {
 		// 不回显传入参数；不从命令行读取访问密钥。
 		popup("双击程序可独立运行。跟随模式参数：--follow-chatgpt")
+		return
+	}
+	if restart == nil && updateInProgress() {
+		if !follow {
+			popup("额度助手正在更新，完成后会自动重启。")
+		}
 		return
 	}
 
@@ -107,6 +134,10 @@ func main() {
 		popup("无法启动额度窗口。请关闭已有实例后重试。")
 		return
 	}
+	// 关闭检查和创建实例锁之间的很小竞态窗口。
+	if restart == nil && updateInProgress() {
+		return
+	}
 
 	dpi := desktopDPI()
 	token, ok := startGraphics()
@@ -122,6 +153,11 @@ func main() {
 		return
 	}
 	app.tray.defaultClose = loadCloseChoice()
+	if path, err := catalogPreferencesPath(); err == nil {
+		app.restoreCatalogPreferences(path)
+	} else {
+		app.catalogPrefsNotice = catalogReadWarning
+	}
 	cfg, err := quotaclient.LoadSettings()
 	if err == nil {
 		app.cfg = cfg
@@ -137,6 +173,15 @@ func main() {
 		app.note("无法启动本机统计定时器，切回概览时更新。")
 	}
 	app.sample()
+	if restart != nil {
+		app.updateReady = restart.ready
+		if restart.restored {
+			app.update.text = "更新未完成，仍在使用旧版。"
+		}
+		// 由实际消息循环确认，不用 Process.Start 或进程仍存活代替就绪。
+		postMessage.Call(app.hwnd, wmAppUpdateReady, 0, 0)
+		restart.cleanAfterHelperExit()
+	}
 
 	var msg winMsg
 	for {
@@ -205,6 +250,15 @@ func windowProc(h uintptr, m uint32, w, l uintptr) uintptr {
 	case wmAppResult:
 		a.collect()
 		return 0
+	case wmAppUpdate:
+		a.collectUpdate()
+		return 0
+	case wmAppUpdateReady:
+		if a.updateReady != 0 && h == a.hwnd {
+			_ = windows.SetEvent(a.updateReady)
+			a.updateReady = 0
+		}
+		return 0
 	case wmAppStats:
 		select {
 		case s := <-a.updates:
@@ -223,13 +277,16 @@ func windowProc(h uintptr, m uint32, w, l uintptr) uintptr {
 	case 0x0018: // WM_SHOWWINDOW
 		if w == 0 {
 			a.stopMetricMotion()
+			a.stopPriceMotion()
 		}
 	case 0x001a: // WM_SETTINGCHANGE
-		if a.motion != nil && !metricMotionEnabled() {
+		if (a.motion != nil || a.priceMotion != nil) && !metricMotionEnabled() {
 			a.stopMetricMotion()
+			a.stopPriceMotion()
 		}
 	case wmSize:
 		a.stopMetricMotion()
+		a.stopPriceMotion()
 		if w == 1 { // SIZE_MINIMIZED
 			a.epoch++
 		} else if h == a.hwnd {
@@ -249,11 +306,15 @@ func windowProc(h uintptr, m uint32, w, l uintptr) uintptr {
 		switch w {
 		case metricTimer:
 			a.tickMetricMotion(time.Now())
+		case priceTimer:
+			a.tickPriceMotion(time.Now())
 		case followTimer:
 			if a.following && !a.tray.asking {
 				a.pollHost()
 			}
 		case statsTimer:
+			// Also drain a worker result if posting the private message failed.
+			a.collectUpdate()
 			if a.tray.wanted && !a.tray.ready {
 				a.ensureTray()
 			}
@@ -279,7 +340,9 @@ func windowProc(h uintptr, m uint32, w, l uintptr) uintptr {
 		}
 		return 0
 	case wmDestroy:
+		a.cancelUpdate()
 		a.stopMetricMotion()
+		a.stopPriceMotion()
 		a.disposeTray()
 		a.request.invalidate()
 		close(a.done)
@@ -302,7 +365,7 @@ func (a *desktop) command(id, code int) {
 				setText(a.handles[idKey], "")
 			}
 		case id == idFilter && a.page == prices:
-			a.catalog.filter(readText(a.handles[idFilter], 256))
+			a.filterCatalog()
 			a.refresh()
 		}
 		return
@@ -380,7 +443,10 @@ func (a *desktop) command(id, code int) {
 		a.changePage(page(id-idHome), "")
 	case idQuery, idSync:
 		a.fetch()
+	case idOrderNewest, idOrderPriceAsc, idOrderPriceDesc:
+		a.selectCatalogOrder(id)
 	case idPriceCurrency:
+		a.stopPriceMotion()
 		a.showRMB = !a.showRMB
 		a.refresh()
 	case idFloat:
@@ -424,13 +490,18 @@ func (a *desktop) command(id, code int) {
 		a.selectCloseChoice(closeOptions[id-idCloseAsk])
 	case idSave:
 		a.apply()
+	case idCheckUpdate:
+		a.startUpdate()
 	case idBack:
 		a.changePage(a.returnPage, "")
 	default:
 		if isSessionRow(id) {
 			a.openSession(id - idSessionRow)
+		} else if isPriceStar(id) {
+			a.toggleCatalogStar(id - idPriceStar)
 		} else if _, ok := a.catalog.at(id - idPriceRow); ok {
 			a.catalog.detail = a.catalog.index*priceRows + id - idPriceRow + 1
+			a.startPriceMotion()
 			a.refresh()
 			a.focus(idPriceBack)
 		}
@@ -446,6 +517,7 @@ func (a *desktop) changePage(next page, hint string) {
 	a.loading = true
 	prev := a.page
 	if prev == prices {
+		a.stopPriceMotion()
 		a.catalog.detail = 0
 	}
 	if prev == overview {
@@ -544,6 +616,7 @@ func (a *desktop) note(text string) {
 
 func (a *desktop) clearRemote() {
 	a.stopMetricMotion()
+	a.stopPriceMotion()
 	a.request.invalidate()
 	a.reading = panelReading{}
 	a.catalog = catalog{}
@@ -551,7 +624,7 @@ func (a *desktop) clearRemote() {
 	// 隐藏页的辅助功能名称也不能留下旧密钥对应的读数。
 	setText(a.handles[idQuota], "")
 	setText(a.handles[idPriceInfo], "")
-	for id := idPriceRow; id < idEnd; id++ {
+	for id := idPriceStar; id < idEnd; id++ {
 		setText(a.handles[id], "")
 	}
 }
@@ -597,15 +670,12 @@ func (a *desktop) collect() {
 				continue
 			}
 			if a.page == prices {
-				a.catalog = catalog{}
 				if r.err != nil {
-					a.catalog.status = r.err.Error()
-					a.catalog.unavailable = errors.Is(r.err, quotaclient.ErrPricesUnavailable)
+					a.catalog = catalog{status: r.err.Error(), unavailable: errors.Is(r.err, quotaclient.ErrPricesUnavailable)}
 				} else {
-					a.catalog.updated = time.Now()
-					a.catalog.items = r.items
+					a.catalog = newCatalog(r.items, time.Now())
 				}
-				a.catalog.filter(readText(a.handles[idFilter], 256))
+				a.filterCatalog()
 			} else {
 				a.reading = resultReading(r.data.Rows(), r.err)
 			}
@@ -632,12 +702,14 @@ func (a *desktop) stepPrice(delta int) {
 	if !a.catalog.canStep(delta) {
 		return
 	}
+	a.stopPriceMotion()
 	a.catalog.detail += delta
 	a.catalog.index = (a.catalog.detail - 1) / priceRows
 	a.refresh()
 }
 
 func (a *desktop) closePriceDetail() {
+	a.stopPriceMotion()
 	row := (a.catalog.detail - 1) % priceRows
 	a.catalog.detail = 0
 	a.refresh()
@@ -645,7 +717,11 @@ func (a *desktop) closePriceDetail() {
 }
 
 func (a *desktop) panelVisible() bool {
-	if a.hwnd == 0 || a.page != overview {
+	return a.page == overview && a.mainVisible()
+}
+
+func (a *desktop) mainVisible() bool {
+	if a.hwnd == 0 {
 		return false
 	}
 	visible, _, _ := isWindowVisible.Call(a.hwnd)

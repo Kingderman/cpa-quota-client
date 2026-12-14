@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -114,6 +115,7 @@ func sampleTime(t time.Time) string {
 
 type catalog struct {
 	items, visible []quotaclient.Price
+	benchmark      quotaclient.PriceBenchmark
 	index          int
 	detail         int // 当前筛选结果中的一基序号，0 表示展示价目表。
 	status         string
@@ -121,20 +123,27 @@ type catalog struct {
 	updated        time.Time
 }
 
-func (c *catalog) filter(term string) {
+// 先用同步得到的完整报价确定本次基准，再把全部参考档移出可见数据源。
+// 搜索、分页和详情只处理其余报价，且不会因搜索词改变基准。
+func newCatalog(raw []quotaclient.Price, updated time.Time) catalog {
+	benchmark := quotaclient.NewPriceBenchmark(raw)
+	items := slices.DeleteFunc(slices.Clone(raw), quotaclient.Price.IsStandard)
+	return catalog{items: items, benchmark: benchmark, updated: updated}
+}
+
+func (c *catalog) filterOrdered(term string, prefs catalogPreferences) {
 	term = strings.ToLower(strings.TrimSpace(term))
 	c.index, c.detail = 0, 0
-	if term == "" {
-		c.visible = groupPriceModels(c.items)
-		return
-	}
-	c.visible = nil
-	for _, item := range c.items {
-		if strings.Contains(strings.ToLower(item.Model), term) {
-			c.visible = append(c.visible, item)
+	rows := c.items
+	if term != "" {
+		rows = nil
+		for _, item := range c.items {
+			if strings.Contains(strings.ToLower(item.Model), term) {
+				rows = append(rows, item)
+			}
 		}
 	}
-	c.visible = groupPriceModels(c.visible)
+	c.visible = orderedCatalog(rows, prefs.Sort, prefs.Favorites)
 }
 
 func (c catalog) pages() int { return (len(c.visible) + priceRows - 1) / priceRows }
@@ -194,7 +203,36 @@ func contextRange(p quotaclient.Price) string {
 }
 
 type priceItem struct {
-	label, base, rate, unit string
+	label, base, rate, original, unit string
+}
+
+func discountText(p quotaclient.Price) string {
+	if label := p.DiscountLabel(); label != "" {
+		return label
+	}
+	return "未提供"
+}
+
+func (c catalog) ratioText(p quotaclient.Price) string {
+	if ratio := c.benchmark.Label(p); ratio != "" {
+		return ratio
+	}
+	return "—"
+}
+
+// 与详情页共用本档输出价的换算和精度；不使用输入倍率或基准模型定价。
+func outputPriceText(p quotaclient.Price, rmb bool) string {
+	_, current := p.DisplayPrices(quotaclient.PriceOutput, convertPriceToRMB(p, rmb))
+	return current
+}
+
+func (c catalog) priceSummary(p quotaclient.Price, rmb bool) string {
+	conversion := ""
+	if convertPriceToRMB(p, rmb) {
+		conversion = "（固定汇率 1 USD = 7 CNY）"
+	}
+	return fmt.Sprintf("%s，%s，当前折扣 %s，上下文长度 %s，费用倍率 %s（按本档折后输入价），输出价格 %s %s / 百万 Token%s。查看详情",
+		p.Model, priceMode(p), discountText(p), contextRange(p), c.ratioText(p), outputPriceText(p, rmb), displayPriceCurrency(p, rmb), conversion)
 }
 
 func convertPriceToRMB(p quotaclient.Price, rmb bool) bool {
@@ -209,16 +247,21 @@ func displayPriceCurrency(p quotaclient.Price, rmb bool) string {
 }
 
 func priceItems(p quotaclient.Price, rmb bool) [4]priceItem {
-	item := func(label string, micro, milli int64) priceItem {
-		rate := quotaclient.FormatMultiplier(milli)
-		if convertPriceToRMB(p, rmb) {
-			return priceItem{label, quotaclient.FormatUSDPriceInCNY(micro, 0), rate, quotaclient.FormatUSDPriceInCNY(micro, milli)}
+	convert := convertPriceToRMB(p, rmb)
+	item := func(label string, kind quotaclient.PriceKind, micro, milli int64) priceItem {
+		// 服务器返回的基础单价已经打折，不要对本档价格再打一次折。
+		base := quotaclient.FormatPrice(micro)
+		if convert {
+			base = quotaclient.FormatUSDPriceInCNY(micro, 0)
 		}
-		return priceItem{label, quotaclient.FormatPrice(micro), rate, quotaclient.FormatTierPrice(micro, milli)}
+		original, current := p.DisplayPrices(kind, convert)
+		return priceItem{label, base, quotaclient.FormatMultiplier(milli), original, current}
 	}
 	return [4]priceItem{
-		item("输入", p.InputMicro, p.InputMilli), item("输出", p.OutputMicro, p.OutputMilli),
-		item("缓存读取", p.CacheReadMicro, p.CacheReadMilli), item("缓存写入", p.CacheCreationMicro, p.CacheCreationMilli),
+		item("输入", quotaclient.PriceInput, p.InputMicro, p.InputMilli),
+		item("输出", quotaclient.PriceOutput, p.OutputMicro, p.OutputMilli),
+		item("缓存读取", quotaclient.PriceCacheRead, p.CacheReadMicro, p.CacheReadMilli),
+		item("缓存写入", quotaclient.PriceCacheCreation, p.CacheCreationMicro, p.CacheCreationMilli),
 	}
 }
 
@@ -238,9 +281,14 @@ func priceDetails(p quotaclient.Price, rmb bool) string {
 	if convertPriceToRMB(p, rmb) {
 		currency = "CNY，美元按固定汇率 ×7 换算"
 	}
-	fmt.Fprintf(&b, "%s，%s，上下文长度 %s，每百万 Token（%s）。%s", p.Model, priceMode(p), contextRange(p), currency, priceBasis(p))
+	fmt.Fprintf(&b, "%s，当前折扣 %s，%s，上下文长度 %s，每百万 Token（%s）。%s", p.Model, discountText(p), priceMode(p), contextRange(p), currency, priceBasis(p))
 	for _, r := range priceItems(p, rmb) {
-		fmt.Fprintf(&b, "%s 基础价 %s，倍率 %s，本档单价 %s。", r.label, r.base, r.rate, r.unit)
+		fmt.Fprintf(&b, "%s 基础价 %s，倍率 %s，", r.label, r.base, r.rate)
+		if r.original != "" {
+			fmt.Fprintf(&b, "本档原价 %s，现价 %s。", r.original, r.unit)
+		} else {
+			fmt.Fprintf(&b, "本档单价 %s。", r.unit)
+		}
 	}
 	return b.String()
 }

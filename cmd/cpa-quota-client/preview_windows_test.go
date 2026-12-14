@@ -97,6 +97,7 @@ func TestDesktopPreviews(t *testing.T) {
 		a.catalog.filter("")
 		a.preview(t, dir, "catalog")
 		a.catalog.items[0] = quotaclient.Price{Model: "very-long-model-name-with-channel-and-suffix-that-needs-a-second-view", Currency: "USD", InputMicro: 9223372036854775807, OutputMicro: 9223372036854775807, CacheReadMicro: 9223372036854775807, CacheCreationMicro: 9223372036854775807}
+		a.catalog.filter("")
 		a.preview(t, dir, "long")
 		a.previewPriceTiers(t, dir)
 		a.page = settings

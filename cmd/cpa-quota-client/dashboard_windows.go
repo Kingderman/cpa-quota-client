@@ -111,10 +111,16 @@ func (c *canvas) drawControl(id int, pressed, focused bool) {
 		c.drawSessionRow(id-idSessionRow, b, hot || pressed)
 	case id == idSessionPrev || id == idSessionNext || id == idSessionBack || id == idSessionExpand:
 		c.drawSessionNav(id, b, hot || pressed)
+	case id == idUpdateStatus:
+		c.drawUpdateStatus(b)
 	case id == idQuota:
 		c.drawQuota()
 	case id == idPriceInfo:
 		c.drawPriceInfo()
+	case isCatalogOrder(id):
+		c.drawCatalogOrder(id, b, hot || pressed)
+	case isPriceStar(id):
+		c.drawPriceStar(id-idPriceStar, b, hot || pressed)
 	case id >= idPriceRow:
 		c.drawPriceRow(id-idPriceRow, b, hot || pressed)
 	case id >= idRemember && id <= idStartup:
@@ -151,7 +157,7 @@ func (c *canvas) drawControl(id int, pressed, focused bool) {
 		c.text(rect{b.x + 39, b.y, b.w - 42, b.h}, controls[id].label, -14, fg, left)
 	default:
 		bg := white
-		if id == idSync || id == idPriceCurrency || id == idPriceBack || id == idTierPrev || id == idTierNext {
+		if id == idCheckUpdate || id == idSync || id == idPriceCurrency || id == idPriceBack || id == idTierPrev || id == idTierNext {
 			bg = backdrop
 		}
 		c.box(b, 0, bg)

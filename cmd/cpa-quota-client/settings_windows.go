@@ -65,3 +65,26 @@ func (c *canvas) drawCloseOption(id int, b rect, hot bool) {
 	}
 	c.text(b, controls[id].label, -13, fg, center)
 }
+
+// 版本和检查结果使用独立的原生读数，不占用未保存的设置或连接错误提示。
+func (a *desktop) updateCaption() (version, status string) {
+	version, status = "当前版本 v"+currentBuildVersion, "发现新版后会自动下载、校验并重启客户端。"
+	if currentBuildVersion == "" || currentBuildVersion == "dev" {
+		version, status = "开发版", "开发版不支持在线更新。"
+	}
+	if text := a.updateText(); text != "" {
+		status = text
+	}
+	return version, status
+}
+
+func (c *canvas) drawUpdateStatus(b rect) {
+	version, status := c.updateCaption()
+	c.box(b, 0, backdrop)
+	w := min(280, c.widthOf(version, -13, false)+24)
+	badge := rect{b.x, b.y + 6, w, 28}
+	c.box(badge, 9, sea)
+	c.text(badge, version, -13, green, center)
+	note := rect{b.x + w + 14, b.y, b.w - w - 14, b.h}
+	c.write(note, status, 13, body, left, false, c.widthOf(status, 13, false) > note.w)
+}

@@ -1,0 +1,218 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/Kingderman/cpa-quota-client/internal/clientupdate"
+)
+
+// Release packaging sets the same version here and in the Windows resource.
+var currentBuildVersion = "dev"
+var errElevatedUpdate = errors.New("update requires a non-elevated process")
+
+type updateResult struct {
+	text   string
+	finish bool
+	staged *stagedUpdate
+}
+
+type updateUI struct {
+	busy   bool
+	text   string
+	cancel context.CancelFunc
+	inbox  *updateMailbox
+}
+
+type updateMailbox struct {
+	mu      sync.Mutex
+	closed  bool
+	pending []updateResult
+}
+
+func (m *updateMailbox) post(hwnd uintptr, r updateResult) {
+	m.mu.Lock()
+	open := !m.closed
+	if open {
+		m.pending = append(m.pending, r)
+	}
+	m.mu.Unlock()
+	if open {
+		postMessage.Call(hwnd, wmAppUpdate, 0, 0)
+	} else if r.staged != nil {
+		cleanupStage(r.staged.dir)
+	}
+}
+
+func (m *updateMailbox) take(closeBox bool) []updateResult {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.closed = m.closed || closeBox
+	results := m.pending
+	m.pending = nil
+	return results
+}
+
+func (a *desktop) updateBusy() bool   { return a.update.busy }
+func (a *desktop) updateText() string { return a.update.text }
+
+func (a *desktop) updateHasUnsavedSettings() bool {
+	if a.page != settings {
+		return false
+	}
+	return strings.TrimSpace(readText(a.handles[idURL], maxURL)) != a.cfg.ServerURL ||
+		strings.TrimSpace(readText(a.handles[idKey], maxKey)) != a.cfg.APIKey ||
+		a.checks[0] != a.remembered || a.checks[1] != a.following ||
+		(a.startupKnown && a.checks[2] != a.startupBefore) ||
+		a.closeDraft != a.tray.defaultClose
+}
+
+func (a *desktop) startUpdate() {
+	if a.update.busy || a.tray.disposed || a.tray.asking {
+		return
+	}
+	if _, err := clientupdate.ParseVersion(currentBuildVersion); err != nil {
+		a.update.text = "开发版不支持自动更新。"
+		a.refresh()
+		return
+	}
+	if a.updateHasUnsavedSettings() {
+		a.update.text = "请先保存设置，然后检查更新。"
+		a.refresh()
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	inbox := &updateMailbox{}
+	a.update = updateUI{busy: true, text: "正在检查 GitHub 更新…", cancel: cancel, inbox: inbox}
+	a.refresh()
+	hwnd := a.hwnd
+	go func() {
+		// Include all final states (also timeout) so the button can always recover.
+		finish := func(text string) {
+			inbox.post(hwnd, updateResult{text: text, finish: true})
+		}
+		release, err := clientupdate.Check(ctx, currentBuildVersion)
+		switch {
+		case err != nil:
+			finish(userUpdateError(err, "检查更新失败，请稍后重试。"))
+			return
+		case release == nil:
+			finish("当前已是最新版。")
+			return
+		}
+		inbox.post(hwnd, updateResult{text: "正在下载并校验 " + release.Tag + "…"})
+		stage, err := createUpdateStage()
+		if err != nil {
+			if errors.Is(err, errElevatedUpdate) {
+				finish("请以普通用户身份运行后再更新。")
+			} else {
+				finish("无法写入程序目录。可从 GitHub 手动更新。")
+			}
+			return
+		}
+		stage.tag = release.Tag
+		stage.digest, err = clientupdate.Download(ctx, release, filepath.Join(stage.dir, updateNewEXE))
+		if err == nil {
+			err = validateUpdateVersion(filepath.Join(stage.dir, updateNewEXE), stage.tag)
+		}
+		if err != nil {
+			cleanupStage(stage.dir)
+			finish(userUpdateError(err, "下载或校验失败，旧版未修改。"))
+			return
+		}
+		if ctx.Err() != nil {
+			cleanupStage(stage.dir)
+			finish("更新超时，旧版未修改。")
+			return
+		}
+		inbox.post(hwnd, updateResult{text: "即将重启并安装 " + release.Tag + "…", finish: true, staged: stage})
+	}()
+}
+
+func userUpdateError(err error, fallback string) string {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "连接 GitHub 超时，请稍后重试。"
+	}
+	if errors.Is(err, clientupdate.ErrRateLimited) {
+		return "GitHub 限制了查询频率，请稍后重试。"
+	}
+	// Never display raw URLs/HTTP responses or log connection details.
+	// Package-specific failures are intentionally collapsed to a safe message.
+	return fallback
+}
+
+func (a *desktop) collectUpdate() {
+	if a.update.inbox == nil || a.tray.disposed {
+		return
+	}
+	for _, r := range a.update.inbox.take(false) {
+		a.update.text = r.text
+		if r.finish {
+			a.update.busy = false
+			a.update.cancel()
+			a.update.cancel, a.update.inbox = nil, nil
+		}
+		a.refresh()
+		if r.staged == nil {
+			if r.finish {
+				return
+			}
+			continue
+		}
+		if a.tray.asking || a.updateHasUnsavedSettings() {
+			cleanupStage(r.staged.dir)
+			a.update.text = "请先完成当前操作，再检查更新。"
+			a.refresh()
+			return
+		}
+		if err := launchUpdateHelper(*r.staged, a.following); err != nil {
+			cleanupStage(r.staged.dir)
+			a.update.text = "无法启动更新，旧版未修改。"
+			a.refresh()
+			return
+		}
+		// Same direct-exit path as the tray; do not ask to hide in the tray.
+		destroyWindow.Call(a.hwnd)
+		return
+	}
+}
+
+func (a *desktop) cancelUpdate() {
+	if a.update.cancel == nil {
+		return
+	}
+	a.update.cancel()
+	for _, r := range a.update.inbox.take(true) {
+		if r.staged != nil {
+			cleanupStage(r.staged.dir)
+		}
+	}
+	a.update.cancel, a.update.inbox = nil, nil
+}
+
+type stagedUpdate struct {
+	dir    string
+	tag    string
+	digest [sha256.Size]byte
+}
+
+func createUpdateStage() (*stagedUpdate, error) {
+	target, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	if err := checkUpdateTarget(target); err != nil {
+		return nil, err
+	}
+	dir, err := os.MkdirTemp(filepath.Dir(target), updateStagePrefix)
+	if err != nil {
+		return nil, err
+	}
+	return &stagedUpdate{dir: dir}, nil
+}

@@ -51,12 +51,18 @@ func TestHiddenWindowFlow(t *testing.T) {
 			queries.Add(1)
 			fmt.Fprint(w, `{"limits":[{"period":"daily","remaining_percent":42.5}]}`)
 		case base + "prices":
+			if r.Header.Get("X-CPA-Include-Discounts") != "1" || r.Header.Get("X-CPA-Include-Original-Prices") != "1" {
+				t.Error("同步价格时应在同一请求获取当前折扣与原价")
+			}
 			switch syncs.Add(1) {
 			case 1:
 				w.WriteHeader(http.StatusNotFound)
 				return
 			case 3:
 				fmt.Fprint(w, tierCatalogJSON)
+				return
+			case 4:
+				fmt.Fprint(w, exactCatalogJSON)
 				return
 			}
 			rows := make([]string, priceRows+1)
@@ -132,9 +138,16 @@ func TestHiddenWindowFlow(t *testing.T) {
 	}
 	click(idSync)
 	deliver(false)
-	if app.catalog.pages() != 2 || app.catalog.status != "" || !strings.Contains(readText(app.handles[idPriceRow], 512), "1.234567") {
-		t.Fatal("价格同步结果未正确进入控件")
+	row := readText(app.handles[idPriceRow], 512)
+	if app.catalog.pages() != 2 || app.catalog.status != "" || !strings.Contains(row, "未提供") || strings.Contains(row, "1.234567") ||
+		!strings.Contains(row, "费用倍率 —") || !strings.Contains(row, "输出价格 2.00 USD / 百万 Token") {
+		t.Fatalf("旧版服务缺少折扣和基准时也应显示输出价，不在列表中显示输入价：%s", row)
 	}
+	click(idPriceRow)
+	if !strings.Contains(readText(app.handles[idPriceInfo], 512), "1.234567") {
+		t.Fatal("旧版服务的单价未进入详情控件")
+	}
+	click(idPriceBack)
 	assertCleared := func(start int) {
 		t.Helper()
 		for id := start; id < idEnd; id++ {
@@ -161,8 +174,21 @@ func TestHiddenWindowFlow(t *testing.T) {
 	click(idSync)
 	deliver(false)
 	exerciseTierPrices(t)
+	exerciseCatalogControls(t)
 	if syncs.Load() != 3 || queries.Load() != 1 {
 		t.Fatal("切换价档或查看详情不应发起网络请求")
+	}
+	setText(app.handles[idFilter], "model-01")
+	click(idSync)
+	deliver(false)
+	row = readText(app.handles[idPriceRow], 512)
+	if len(app.catalog.visible) != 1 || !strings.Contains(row, "model-01") || !strings.Contains(row, "费用倍率 —") ||
+		!strings.Contains(row, "输出价格 0.05 USD / 百万 Token") {
+		t.Fatalf("新报价缺少基准时应保留搜索词并清除旧倍率：%s", row)
+	}
+	exerciseExactPriceDetails(t)
+	if syncs.Load() != 4 || queries.Load() != 1 {
+		t.Fatal("展示原价或切换币种不能额外查询")
 	}
 	click(idSync)
 	deliver(true) // 等服务器已成功返回，再切页，模拟价格消息迟到。

@@ -71,6 +71,7 @@ func exerciseCloseSettings(t *testing.T) {
 	if readText(a.handles[idKey], maxKey) != "" || a.cfg.APIKey != original.APIKey {
 		t.Fatal("修改地址应只清空未提交的密钥")
 	}
+	exerciseUpdateFooter(t)
 	click(idCloseExit)
 	checkMode(idCloseExit)
 	setText(a.handles[idKey], "unsaved")
@@ -108,5 +109,72 @@ func exerciseCloseSettings(t *testing.T) {
 	click(idSave)
 	if changedOther || a.tray.defaultClose != closeAsk || a.page != overview || len(saved) != 3 || saved[2] != closeAsk {
 		t.Fatal("未配置 CPA 时应能独立恢复询问，不能修改连接或启动设置")
+	}
+}
+
+func TestUpdateControlLayout(t *testing.T) {
+	a := newDesktop(96)
+	for _, id := range []int{idCheckUpdate, idUpdateStatus} {
+		for _, page := range []page{overview, prices, settings} {
+			a.page = page
+			if a.shown(id) != (page == settings) {
+				t.Fatalf("更新控件 %d 出现在错误页面", id)
+			}
+		}
+		b := a.controlBounds(id)
+		if b.x < 0 || b.y < 516 || b.x+b.w > pageWidth || b.y+b.h > pageHeight {
+			t.Fatalf("更新控件超出页脚：%v", b)
+		}
+		for other := idHome; other < idEnd; other++ {
+			if other == id || !a.shown(other) {
+				continue
+			}
+			r := a.controlBounds(other)
+			if b.x < r.x+r.w && b.x+b.w > r.x && b.y < r.y+r.h && b.y+b.h > r.y {
+				t.Fatalf("更新控件 %d 与 %d 重叠", id, other)
+			}
+		}
+	}
+}
+
+// 在隐藏窗口内检查原生按钮及读数。点击只走开发版的本地拒绝路径，
+// 其他状态使用合成数据；不读取发布信息，不下载或执行程序。
+func exerciseUpdateFooter(t *testing.T) {
+	t.Helper()
+	a := app
+	version, state := currentBuildVersion, a.update
+	defer func() {
+		currentBuildVersion, a.update = version, state
+		a.refresh()
+	}()
+	currentBuildVersion = "dev"
+	a.refresh()
+	button, note := a.handles[idCheckUpdate], a.handles[idUpdateStatus]
+	before := readText(a.handles[idURL], maxURL)
+	if readText(button, 64) != "检查更新" || !strings.Contains(readText(note, 256), "开发版") {
+		t.Fatal("缺少更新入口或版本读数")
+	}
+	sendMessage.Call(button, 0x00f5, 0, 0)
+	if a.updateBusy() || a.updateText() == "" || !strings.Contains(readText(note, 256), a.updateText()) ||
+		readText(a.handles[idURL], maxURL) != before {
+		t.Fatal("检查更新未返回状态或覆盖了未保存的设置")
+	}
+	currentBuildVersion = "0.1.1"
+	for _, test := range []struct {
+		busy bool
+		text string
+	}{
+		{true, "正在检查 GitHub 更新…"},
+		{true, "正在下载并校验 v0.2…"},
+		{false, "当前已是最新版。"},
+		{false, "下载或校验失败，旧版未修改。"},
+	} {
+		a.update.busy, a.update.text = test.busy, test.text
+		a.refresh()
+		enabled, _, _ := user32.NewProc("IsWindowEnabled").Call(button)
+		s := readText(note, 256)
+		if (enabled != 0) == test.busy || !strings.Contains(s, "v0.1.1") || !strings.Contains(s, test.text) {
+			t.Fatalf("更新按钮或读数未同步：%q", s)
+		}
 	}
 }

@@ -105,7 +105,7 @@ func FormatUSDPriceInCNY(micro, milli int64) string {
 	if milli == 0 {
 		milli = baseMilli
 	}
-	return formatScaledTierPrice(micro, milli, 7)
+	return formatScaledTierPrice(micro, milli, cnyPerUSD)
 }
 
 func formatScaledTierPrice(micro, milli, scale int64) string {
