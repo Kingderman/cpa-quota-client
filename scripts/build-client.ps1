@@ -78,8 +78,8 @@ function New-QuotaClientResource([string]$Directory, [string]$Compiler) {
     $resource = @'
 1 ICON "client.ico"
 1 VERSIONINFO
-FILEVERSION 1,0,0,0
-PRODUCTVERSION 1,0,0,0
+FILEVERSION 0,1,0,0
+PRODUCTVERSION 0,1,0,0
 FILEOS 0x40004
 FILETYPE 1
 BEGIN
@@ -88,9 +88,9 @@ BEGIN
         BLOCK "080404B0"
         BEGIN
             VALUE "FileDescription", "CPA 额度助手"
-            VALUE "FileVersion", "1.0.0"
+            VALUE "FileVersion", "0.1"
             VALUE "ProductName", "CPA 额度助手"
-            VALUE "ProductVersion", "1.0.0"
+            VALUE "ProductVersion", "0.1"
             VALUE "OriginalFilename", "cpa-quota-client.exe"
         END
     END
