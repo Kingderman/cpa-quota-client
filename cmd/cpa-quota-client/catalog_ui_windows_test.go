@@ -118,6 +118,9 @@ func TestCatalogStarPreview(t *testing.T) {
 				continue
 			}
 			b := a.controlBounds(id)
+			if b.x+b.w/2 != 71 || b.w != 36 || b.h != 38 {
+				t.Fatalf("%d DPI：星标未对齐页脚首个数字或点击范围改变：%+v", dpi, b)
+			}
 			first, last := a.controlBounds(idPriceRow+g.first), a.controlBounds(idPriceRow+g.last)
 			if b.x+b.w > first.x || b.y < first.y || b.y+b.h > last.y+last.h || 2*b.y+b.h != first.y+last.y+last.h {
 				t.Fatalf("%d DPI：星标未居中或与详情点击区重叠", dpi)

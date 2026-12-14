@@ -8,7 +8,7 @@ import (
 
 var priceHead = [...]string{"模型 / 计价", "当前折扣", "费用倍率", "上下文长度 (Token)", "原币种"}
 var priceCells = [...]rect{
-	// 模型列中心 x=181，位于星标中心 (52) 与折扣中心 (310) 的中点。
+	// 模型列保持在 x=181，不随星标位置变化。
 	// 右侧仍在 x=244 截止，长名称由原生绘制省略，避免覆盖折扣。
 	{118, 0, 126, 0}, {250, 0, 120, 0}, {370, 0, 152, 0}, {522, 0, 160, 0}, {690, 0, 70, 0},
 }
@@ -46,6 +46,13 @@ func (c *canvas) drawPrices() {
 	case len(cat.visible) == 0:
 		c.empty(340, "未找到匹配的模型", "请更换关键词或清空搜索框。", false)
 	default:
+		// 移动星标后，原分隔线的左端位于档位按钮之外，交给父窗口绘制。
+		for row := 1; row < priceRows; row++ {
+			if cat.modelSpan(row).first == row {
+				b := controls[idPriceRow+row].bounds
+				c.box(rect{70, b.y, b.x - 70, 1}, 0, pale)
+			}
+		}
 		c.box(rect{48, 475, 748, 1}, 0, pale)
 		count := fmt.Sprintf("共 %d 条报价    /    第 %d 页，共 %d 页", len(cat.visible), cat.index+1, cat.pages())
 		c.text(rect{50, 481, 540, 42}, count, 13, body, left)

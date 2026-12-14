@@ -68,11 +68,10 @@ func TestPriceModelCellRendering(t *testing.T) {
 					t.Fatal("组内分隔线应避开合并的模型、折扣和费用倍率三列")
 				}
 				// 用实际文字像素验证中点，避免只检查列坐标而遗漏左对齐绘制。
-				star, discount := a.controlBounds(idPriceStar), priceCells[1]
-				mid := (c.x(star.x+star.w/2) + c.x(discount.x+discount.w/2)) / 2
+				mid := c.x(181) // 星标单独平移，模型列仍在原来的位置。
 				left, right := img.Rect.Dx(), -1
 				for y := 0; y < img.Rect.Dy(); y++ {
-					for x := 0; x < c.x(discount.x); x++ {
+					for x := 0; x < c.x(priceCells[1].x); x++ {
 						if px := img.RGBAAt(x, y); px.G < 80 && px.B < 80 {
 							left, right = min(left, x), max(right, x)
 						}
@@ -81,7 +80,7 @@ func TestPriceModelCellRendering(t *testing.T) {
 				if right >= left {
 					titles++
 					if offset := (left+right+1)/2 - mid; offset < -2 || offset > 2 {
-						t.Fatalf("%d DPI，%d 档：模型名与星标、折扣的中点相差 %d 像素", dpi, n, offset)
+						t.Fatalf("%d DPI，%d 档：模型名与原列中心相差 %d 像素", dpi, n, offset)
 					}
 				}
 			}

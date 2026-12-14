@@ -121,8 +121,9 @@ var controls = func() [idEnd]control {
 		c[idSessionRow+i] = control{overview, action, "", rect{33, 143 + 31*i, 778, 31}}
 	}
 	for i := 0; i < priceRows; i++ {
-		c[idPriceStar+i] = control{prices, action, "", rect{34, 203 + i*46, 36, 38}}
-		c[idPriceRow+i] = control{prices, action, "", rect{70, 199 + i*46, 744, 46}}
+		// 星标固定在 x=71，与页脚首个数字对齐；档位按钮紧接星标点击区。
+		c[idPriceStar+i] = control{prices, action, "", rect{53, 203 + i*46, 36, 38}}
+		c[idPriceRow+i] = control{prices, action, "", rect{89, 199 + i*46, 725, 46}}
 	}
 	return c
 }()
