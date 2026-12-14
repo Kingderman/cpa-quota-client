@@ -49,17 +49,16 @@ func (c *canvas) drawCloseOption(id int, b rect, hot bool) {
 	selected := c.closeDraft == closeOptions[id-idCloseAsk]
 	line, fill, fg := border, white, body
 	if hot {
-		line, fill = green, backdrop
+		line, fill = disabledInk, backdrop
 	}
 	if selected {
-		line, fill, fg = green, sea, green
+		line, fill, fg = blue, selectedFill, blueText
 	}
 	c.box(b, 0, white)
-	c.box(b, 9, line)
-	c.box(b.inset(1), 8, fill)
+	c.frame(b, controlRadius, line, fill)
 	if selected {
 		y := b.y + b.h/2
-		c.shape(green, 1.7, b.x+10, y, b.x+14, y+4, b.x+21, y-4)
+		c.shape(fg, 1.7, b.x+10, y, b.x+14, y+4, b.x+21, y-4)
 		b.x += 16
 		b.w -= 16
 	}
@@ -83,8 +82,8 @@ func (c *canvas) drawUpdateStatus(b rect) {
 	c.box(b, 0, backdrop)
 	w := min(280, c.widthOf(version, -13, false)+24)
 	badge := rect{b.x, b.y + 6, w, 28}
-	c.box(badge, 9, sea)
-	c.text(badge, version, -13, green, center)
+	c.box(badge, 9, pale)
+	c.text(badge, version, -13, body, center)
 	note := rect{b.x + w + 14, b.y, b.w - w - 14, b.h}
 	c.write(note, status, 13, body, left, false, c.widthOf(status, 13, false) > note.w)
 }

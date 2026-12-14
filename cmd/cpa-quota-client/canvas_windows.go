@@ -27,10 +27,11 @@ var (
 	createGraphics = gdip.NewProc("GdipCreateFromHDC")
 	deleteGraphics = gdip.NewProc("GdipDeleteGraphics")
 	smoothing      = gdip.NewProc("GdipSetSmoothingMode")
+	pixelOffset    = gdip.NewProc("GdipSetPixelOffsetMode")
 	createBrush    = gdip.NewProc("GdipCreateSolidFill")
 	deleteBrush    = gdip.NewProc("GdipDeleteBrush")
 	fillRect       = gdip.NewProc("GdipFillRectangleI")
-	fillEllipse    = gdip.NewProc("GdipFillEllipseI")
+	fillEllipse    = gdip.NewProc("GdipFillEllipse")
 	createPath     = gdip.NewProc("GdipCreatePath")
 	closePath      = gdip.NewProc("GdipClosePathFigure")
 	addArc         = gdip.NewProc("GdipAddPathArcI")
@@ -41,9 +42,9 @@ var (
 	lineJoin       = gdip.NewProc("GdipSetPenLineJoin")
 	startCap       = gdip.NewProc("GdipSetPenStartCap")
 	endCap         = gdip.NewProc("GdipSetPenEndCap")
-	drawLines      = gdip.NewProc("GdipDrawLinesI")
-	drawArc        = gdip.NewProc("GdipDrawArcI")
-	fillPolygon    = gdip.NewProc("GdipFillPolygonI")
+	drawLines      = gdip.NewProc("GdipDrawLines")
+	drawArc        = gdip.NewProc("GdipDrawArc")
+	fillPolygon    = gdip.NewProc("GdipFillPolygon")
 )
 
 func startGraphics() (uintptr, bool) {
@@ -109,6 +110,8 @@ func (c *canvas) g() uintptr {
 	if c.graphics == 0 {
 		createGraphics.Call(c.dc, uintptr(unsafe.Pointer(&c.graphics)))
 		smoothing.Call(c.graphics, 4)
+		// 让路径的整数边界落在像素之间，避免右侧和底部的半个像素被子窗口裁掉。
+		pixelOffset.Call(c.graphics, 4) // PixelOffsetModeHalf
 	}
 	return c.graphics
 }
@@ -258,16 +261,41 @@ func (c *canvas) box(b rect, radius int, col color) {
 	c.boxARGB(b, radius, col.argb())
 }
 
+func (c *canvas) pixelBounds(b rect) rect {
+	x, y := c.x(b.x), c.y(b.y)
+	return rect{x, y, c.x(b.x+b.w) - x, c.y(b.y+b.h) - y}
+}
+
+// 外框只做一次 DPI 取整。内框在物理像素上等距收缩，圆角与外框同心。
+func (c *canvas) frame(b rect, radius int, line, fill color) {
+	p := c.pixelBounds(b)
+	d := min(p.w, p.h, c.px(2*radius))
+	c.fillPixels(p, d, line.argb())
+	c.fillPixels(p.inset(1), d-2, fill.argb())
+}
+
 func (c *canvas) boxARGB(b rect, radius int, argb uintptr) {
-	if b.w <= 0 || b.h <= 0 {
+	p := c.pixelBounds(b)
+	// 单位宽度的横竖分隔线与边框保持同样的物理线宽。
+	if radius == 0 {
+		if b.h == 1 {
+			p.h = 1
+		}
+		if b.w == 1 {
+			p.w = 1
+		}
+	}
+	c.fillPixels(p, min(p.w, p.h, c.px(radius*2)), argb)
+}
+
+func (c *canvas) fillPixels(p rect, d int, argb uintptr) {
+	x, y, w, h := p.x, p.y, p.w, p.h
+	if w <= 0 || h <= 0 {
 		return
 	}
-	x, y := c.x(b.x), c.y(b.y)
-	w, h := c.x(b.x+b.w)-x, c.y(b.y+b.h)-y
 	var br uintptr
 	createBrush.Call(argb, uintptr(unsafe.Pointer(&br)))
 	defer deleteBrush.Call(br)
-	d := min(w, h, c.px(radius*2))
 	if d <= 1 {
 		// 实心矩形边缘要覆盖整个像素，否则新 DIB 左侧和顶侧会透出一条黑边。
 		g := c.g()
@@ -285,11 +313,18 @@ func (c *canvas) boxARGB(b rect, radius int, argb uintptr) {
 	closePath.Call(path)
 	fillPath.Call(c.g(), br, path)
 }
+
+// 共用圆心的弧、轨道和圆点到栅格化时再取整。
+func (c *canvas) circleBounds(x, y, r int) (uintptr, uintptr, uintptr) {
+	scale := float64(c.dpi) / 96
+	return real32(float64(x-r)*scale - float64(c.originX)), real32(float64(y-r)*scale - float64(c.originY)), real32(float64(2*r) * scale)
+}
+
 func (c *canvas) dot(x, y, r int, col color) {
 	br := brush(col)
 	defer deleteBrush.Call(br)
-	d := uintptr(c.px(2 * r))
-	fillEllipse.Call(c.g(), br, uintptr(c.x(x-r)), uintptr(c.y(y-r)), d, d)
+	left, top, d := c.circleBounds(x, y, r)
+	fillEllipse.Call(c.g(), br, left, top, d, d)
 }
 
 func (c *canvas) pen(col color, width float64) uintptr {
@@ -306,14 +341,15 @@ func (c *canvas) arc(x, y, r int, from, sweep, width float64, col color) {
 	}
 	p := c.pen(col, width)
 	defer deletePen.Call(p)
-	d := uintptr(c.px(2 * r))
-	drawArc.Call(c.g(), p, uintptr(c.x(x-r)), uintptr(c.y(y-r)), d, d, real32(from), real32(sweep))
+	left, top, d := c.circleBounds(x, y, r)
+	drawArc.Call(c.g(), p, left, top, d, d, real32(from), real32(sweep))
 }
 
 func (c *canvas) shape(col color, width float64, xy ...int) {
-	pts := make([]int32, len(xy))
+	scale := float32(c.dpi) / 96
+	pts := make([]float32, len(xy))
 	for i := 0; i < len(xy); i += 2 {
-		pts[i], pts[i+1] = int32(c.x(xy[i])), int32(c.y(xy[i+1]))
+		pts[i], pts[i+1] = float32(xy[i])*scale-float32(c.originX), float32(xy[i+1])*scale-float32(c.originY)
 	}
 	if width == 0 {
 		br := brush(col)

@@ -69,21 +69,12 @@ func (a *desktop) toggleCatalogStar(row int) {
 	a.focus(target)
 }
 
-// 三个选项都是独立原生按钮；相邻的按钮共同组成一个分段控件。
 func (c *canvas) drawCatalogOrder(id int, b rect, hot bool) {
-	first, last := controls[idOrderNewest].bounds, controls[idOrderPriceDesc].bounds
-	track := rect{first.x, first.y, last.x + last.w - first.x, first.h}
 	c.box(b, 0, backdrop)
-	c.box(track, 10, border)
-	c.box(track.inset(1), 9, white)
-	fg := body
-	if !c.enabled(id) {
+	enabled := c.enabled(id)
+	fg := c.segment(b, idOrderNewest, idOrderPriceDesc, enabled && c.orderSelected(id), enabled && hot)
+	if !enabled {
 		fg = subtle
-	} else if c.orderSelected(id) {
-		c.box(b.inset(3), 7, sea)
-		fg = green
-	} else if hot {
-		c.box(b.inset(3), 7, backdrop)
 	}
 	if id == idOrderNewest {
 		c.text(b, controls[id].label, -13, fg, center)
@@ -105,17 +96,17 @@ func (c *canvas) drawPriceStar(row int, b rect, hot bool) {
 	}
 	c.box(b, 0, white)
 	if hot {
-		c.box(b.inset(2), 9, 0xfff4da)
+		c.box(b.inset(2), 9, backdrop)
 	}
 	x, y := b.x+b.w/2, b.y+b.h/2
 	points := []int{x, y - 10, x + 3, y - 4, x + 10, y - 3, x + 5, y + 2, x + 6, y + 9, x, y + 6, x - 6, y + 9, x - 5, y + 2, x - 10, y - 3, x - 3, y - 4, x, y - 10}
-	fg := color(0x81969c)
+	fg := disabledInk
 	if hot {
-		fg = amber
+		fg = ink
 	}
 	if c.catalogPrefs.isFavorite(p.Model) {
-		c.shape(0xffba32, 0, points...)
-		fg = 0xbf7905
+		c.shape(ink, 0, points...)
+		fg = ink
 	}
 	c.shape(fg, 1.5, points...)
 }

@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"math"
 	"strings"
 )
 
@@ -10,18 +9,17 @@ type contextRow struct {
 	title    string
 	count    int64
 	reported bool
-	marker   color
 }
 
 func (v *metricView) categories() [6]contextRow {
 	d := v.task.Breakdown
 	return [6]contextRow{
-		{"MCP", d.MCP, false, 0x0a8b7b},
-		{"Skills", d.Skills, d.SkillsReported, 0x7d5ed8},
-		{"对话", d.Conversation, false, blue},
-		{"其他工具", d.Tools, false, 0xb36618},
-		{"系统指令", d.Instructions, false, 0xb94d83},
-		{"未归类", d.Other, false, 0x778e98},
+		{"MCP", d.MCP, false},
+		{"Skills", d.Skills, d.SkillsReported},
+		{"对话", d.Conversation, false},
+		{"其他工具", d.Tools, false},
+		{"系统指令", d.Instructions, false},
+		{"未归类", d.Other, false},
 	}
 }
 
@@ -80,34 +78,34 @@ func (c *canvas) drawBreakdown() {
 	v := c.inspect
 	s := v.task
 	c.box(controls[idBreakdown].bounds, 0, backdrop)
-	c.box(rect{26, 133, 252, 389}, 16, ocean)
-	c.icon("layers", 55, 165, mint)
-	c.text(rect{74, 145, 180, 40}, "上下文窗口", -17, white, left)
-	c.arc(152, 260, 67, 0, 360, 10, 0x315e5e)
+	c.card(rect{26, 133, 252, 389})
+	c.icon("layers", 55, 165, ink)
+	c.text(rect{74, 145, 180, 40}, "上下文窗口", -17, ink, left)
+	c.arc(152, 260, 67, 0, 360, 7, pale)
 	m := metrics(s.Snapshot)[0]
-	c.arc(152, 260, 67, -90, m.percent*3.6, 10, mint)
-	c.number(rect{85, 226, 134, 45}, m.value+m.unit, -29, white, center)
-	c.text(rect{91, 266, 122, 26}, "已占用", 13, 0xc6e8e4, center)
+	c.arc(152, 260, 67, -90, m.percent*3.6, 7, blue)
+	c.number(rect{85, 226, 134, 45}, m.value+m.unit, -29, ink, center)
+	c.text(rect{91, 266, 122, 26}, "已占用", 13, subtle, center)
 	amounts := [3]string{"—", "—", "—"}
 	if s.HasContext {
 		amounts = [3]string{tokens(s.ContextUsed), tokens(max(0, s.ContextWindow-s.ContextUsed)), tokens(s.ContextWindow)}
 	}
-	c.box(rect{47, 352, 210, 1}, 0, 0x35615e)
+	c.box(rect{47, 352, 210, 1}, 0, pale)
 	for i, name := range []string{"已用", "剩余", "窗口上限"} {
 		y := 362 + i*36
-		c.text(rect{47, y, 80, 33}, name, 14, 0xc6e8e4, left)
-		c.number(rect{121, y, 136, 33}, amounts[i], -17, white, right)
+		c.text(rect{47, y, 80, 33}, name, 14, subtle, left)
+		c.number(rect{121, y, 136, 33}, amounts[i], -17, ink, right)
 	}
 	stamp := "等待用量记录"
 	if !s.UsageAt.IsZero() {
 		stamp = "记录于  " + sampleTime(s.UsageAt)
 	}
-	c.text(rect{47, 476, 210, 25}, stamp, 13, 0xc6e8e4, left)
+	c.text(rect{47, 476, 210, 25}, stamp, 13, subtle, left)
 
 	c.card(rect{294, 133, 524, 389})
 	c.text(rect{315, 146, 170, 37}, "已用上下文构成", -17, ink, left)
-	c.box(rect{459, 152, 80, 25}, 7, sea)
-	c.text(rect{459, 152, 80, 25}, "本机估算", -13, green, center)
+	c.box(rect{459, 152, 80, 25}, 7, pale)
+	c.text(rect{459, 152, 80, 25}, "本机估算", -13, body, center)
 	c.text(rect{544, 149, 251, 31}, "各项占已用 Token 的比例", 13, subtle, right)
 	c.box(rect{315, 192, 480, 1}, 0, pale)
 	c.text(rect{316, 196, 169, 30}, "来源", 13, subtle, left)
@@ -116,16 +114,12 @@ func (c *canvas) drawBreakdown() {
 	for i, r := range v.categories() {
 		y := 244 + i*40
 		num, pct, p := v.categoryValues(i)
-		c.dot(320, y, 4, r.marker)
-		c.text(rect{334, y - 16, 74, 32}, r.title, -14, body, left)
+		c.text(rect{316, y - 16, 74, 32}, r.title, 14, ink, left)
 		if r.reported {
-			c.box(rect{385, y - 11, 48, 22}, 6, sea)
-			c.text(rect{385, y - 11, 48, 22}, "上报", 12, green, center)
+			c.box(rect{385, y - 11, 48, 22}, 6, pale)
+			c.text(rect{385, y - 11, 48, 22}, "上报", 12, body, center)
 		}
-		c.box(rect{444, y - 4, 127, 8}, 4, pale)
-		if p > 0 {
-			c.box(rect{444, y - 4, max(1, int(math.Round(127*min(100, p)/100))), 8}, 4, r.marker)
-		}
+		c.bar(rect{444, y - 3, 127, 6}, p, ink)
 		c.number(rect{574, y - 16, 124, 32}, num, -15, body, right)
 		c.number(rect{703, y - 16, 92, 32}, pct, -15, ink, right)
 	}

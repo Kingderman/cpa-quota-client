@@ -1,10 +1,6 @@
 package main
 
-import (
-	"fmt"
-
-	"github.com/Kingderman/cpa-quota-client/internal/quotaclient"
-)
+import "fmt"
 
 func (c *canvas) drawPrices() {
 	cat := c.catalog
@@ -47,7 +43,7 @@ func (c *canvas) drawPrices() {
 		for row := 1; row < priceRows; row++ {
 			if cat.modelSpan(row).first == row {
 				b := controls[idPriceRow+row].bounds
-				c.box(rect{70, b.y, b.x - 70, 1}, 0, pale)
+				c.box(rect{48, b.y, b.x - 48, 1}, 0, pale)
 			}
 		}
 		c.box(rect{48, 475, 748, 1}, 0, pale)
@@ -66,7 +62,7 @@ func (c *canvas) drawPrices() {
 		c.text(rect{28, 533, 346, 30}, "同步于  "+sampleTime(cat.updated), 13, subtle, left)
 	}
 	if c.catalogPrefsNotice != "" {
-		c.text(rect{381, 533, 435, 30}, c.catalogPrefsNotice, 13, amber, right)
+		c.text(rect{381, 533, 435, 30}, c.catalogPrefsNotice, 13, red, right)
 	} else if len(cat.items) > 0 {
 		c.text(rect{381, 533, 435, 30}, "点击星标置顶    ·    点击档位查看单价    ·    Ctrl + F 搜索", 13, subtle, right)
 	}
@@ -83,11 +79,11 @@ func (c *canvas) drawPriceRow(row int, b rect, hot bool) {
 	// 各列可以独立跨行：分隔线和鼠标悬停色都不能横穿合并格。
 	section := func(x1, x2, first, last int) {
 		if hot && first == last {
-			c.box(rect{x1, b.y, x2 - x1, b.h}, 0, 0xf0f8f6)
+			c.box(rect{x1, b.y, x2 - x1, b.h}, 0, backdrop)
 		}
 		if row > 0 && row == first {
-			x := max(49, x1)
-			c.box(rect{x, b.y, min(795, x2) - x, 1}, 0, pale)
+			x := max(48, x1)
+			c.box(rect{x, b.y, min(796, x2) - x, 1}, 0, pale)
 		}
 	}
 	section(b.x, priceCells[1].x, g.first, g.last)
@@ -102,16 +98,6 @@ func (c *canvas) drawPriceRow(row int, b rect, hot bool) {
 	c.shape(subtle, 1.5, 781, b.y+19, 785, b.y+23, 781, b.y+27)
 }
 
-func priceTone(p quotaclient.Price) color {
-	switch p.ContextMode {
-	case "progressive":
-		return green
-	case "whole":
-		return blue
-	}
-	return subtle
-}
-
 func (c *canvas) drawPriceInfo() {
 	p, ok := c.catalog.selectedPrice()
 	if !ok {
@@ -119,20 +105,20 @@ func (c *canvas) drawPriceInfo() {
 	}
 	b := controls[idPriceInfo].bounds
 	c.box(b, 0, backdrop)
-	c.box(rect{26, 136, 792, 97}, 15, ocean)
+	c.card(rect{26, 136, 792, 97})
 	// 极长且没有空格的名称不能依靠 Windows 的分词换行，最多 128 个字符。
 	name := []rune(p.Model)
 	if c.widthOf(p.Model, -17, false) <= 740 {
-		c.text(rect{48, 146, 745, 35}, p.Model, -17, white, left)
+		c.text(rect{48, 146, 745, 35}, p.Model, -17, ink, left)
 	} else {
 		for i := 0; len(name) > 0; i++ {
 			n := min(44, len(name))
-			c.text(rect{48, 141 + i*16, 745, 16}, string(name[:n]), 12, white, left)
+			c.text(rect{48, 141 + i*16, 745, 16}, string(name[:n]), 12, ink, left)
 			name = name[n:]
 		}
 	}
-	c.box(rect{48, 192, 86, 27}, 7, mint)
-	c.text(rect{48, 192, 86, 27}, priceMode(p), -13, ocean, center)
+	c.box(rect{48, 192, 86, 27}, 7, pale)
+	c.text(rect{48, 192, 86, 27}, priceMode(p), -13, body, center)
 	unit := " Token"
 	if p.ContextMode == "" {
 		unit = ""
@@ -142,7 +128,7 @@ func (c *canvas) drawPriceInfo() {
 	if c.widthOf(context, size, false) > 495 {
 		size = 13
 	}
-	c.text(rect{148, 188, 497, 35}, context, size, white, left)
+	c.text(rect{148, 188, 497, 35}, context, size, ink, left)
 	c.drawDiscountBadge(rect{649, 188, 149, 35}, p)
 	c.card(rect{26, 244, 792, 219})
 	items := priceItems(p, c.showRMB)
@@ -181,17 +167,16 @@ func (c *canvas) field(id int, b rect) {
 	frame := border
 	focus, _, _ := getFocus.Call()
 	if focus != 0 && focus == c.handles[id] {
-		frame = green
+		frame = blue
 	}
-	c.box(b, 9, frame)
-	c.box(b.inset(1), 8, white)
+	c.frame(b, controlRadius, frame, white)
 }
 
 func (c *canvas) drawSettings() {
 	c.card(rect{26, 95, 792, 418})
-	c.icon("shield", 60, 133, green)
+	c.icon("shield", 60, 133, body)
 	c.text(rect{79, 114, 302, 38}, "服务连接", -18, ink, left)
-	c.icon("sliders", 469, 133, green)
+	c.icon("sliders", 469, 133, body)
 	c.text(rect{490, 114, 292, 38}, "应用偏好", -18, ink, left)
 	c.box(rect{425, 119, 1, 276}, 0, pale)
 	c.text(rect{52, 168, 348, 28}, "CPA 服务器地址", -14, body, left)
@@ -200,27 +185,25 @@ func (c *canvas) drawSettings() {
 	c.text(rect{52, 282, 348, 28}, "插件 Key", -14, body, left)
 	c.field(idKey, rect{52, 316, 348, 43})
 	c.text(rect{52, 361, 351, 32}, "使用 cum- 开头的 Key。修改地址后需重新填写。", 13, subtle, left)
-	c.box(rect{459, 324, 334, 1}, 0, pale)
+	c.box(rect{460, 324, 333, 1}, 0, pale)
 	c.text(rect{460, 328, 333, 28}, "默认退出方式", -14, ink, left)
 	c.box(rect{52, 414, 742, 1}, 0, pale)
-	msg, fg := c.hint, body
+	msg := c.hint
 	if msg == "" {
 		msg = "保存设置不会自动查询额度或同步价格。"
-	} else {
-		fg = 0x99530b
 	}
-	c.write(rect{52, 451, 500, 53}, msg, 14, fg, left, false, true)
+	c.write(rect{52, 451, 500, 53}, msg, 14, body, left, false, true)
 }
 
 func (c *canvas) drawToggle(id int, b rect, hot bool) {
 	index := id - idRemember
 	on := c.checks[index]
-	bg, fg, track := white, ink, color(0xcbd7da)
+	bg, fg, track := white, ink, color(0xcacaca)
 	if hot && c.enabled(id) {
 		bg = backdrop
 	}
 	if on {
-		track = green
+		track = blue
 	}
 	if !c.enabled(id) {
 		fg = subtle
@@ -229,15 +212,18 @@ func (c *canvas) drawToggle(id int, b rect, hot bool) {
 	c.box(b, 0, white)
 	c.box(b.inset(1), 10, bg)
 	if index > 0 {
-		c.box(rect{b.x + 11, b.y, b.w - 23, 1}, 0, pale)
+		c.box(rect{b.x + 12, b.y, b.w - 13, 1}, 0, pale)
 	}
 	detail := [3]string{"仅保存到当前 Windows 账户，加密存储。", "仅本次运行，随桌面版显示和隐藏。", "下次登录 Windows 时启动跟随模式。"}[index]
 	c.text(rect{b.x + 12, b.y + 5, b.w - 80, 23}, controls[id].label, -14, fg, left)
 	c.text(rect{b.x + 12, b.y + 27, b.w - 62, 23}, detail, 13, subtle, left)
-	c.box(rect{b.x + b.w - 55, b.y + 16, 42, 23}, 12, track)
-	x := b.x + b.w - 43
+	// 滑块相对轨道等距内缩，保证开关两端的留白一致。
+	rail := rect{c.x(b.x+b.w-1) - c.px(42), c.y(b.y + 16), c.px(42), c.px(24)}
+	c.fillPixels(rail, rail.h, track.argb())
+	thumb := rail.inset(c.px(3))
 	if on {
-		x += 18
+		thumb.x += thumb.w - thumb.h
 	}
-	c.dot(x, b.y+28, 9, white)
+	thumb.w = thumb.h
+	c.fillPixels(thumb, thumb.h, white.argb())
 }

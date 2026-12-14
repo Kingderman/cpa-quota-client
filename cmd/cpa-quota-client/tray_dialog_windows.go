@@ -210,27 +210,26 @@ func (c *canvas) drawCloseButton(index int, pressed, focused bool) {
 	c.box(r, 0, backdrop)
 	line, bg := border, white
 	if focused {
-		line = green
+		line = blue
 	}
 	if pressed {
-		bg = sea
+		bg = selectedFill
 	}
-	c.box(r, 10, line)
-	c.box(r.inset(1), 9, bg)
+	c.frame(r, controlRadius, line, bg)
 	if btn.id == closeCancel {
 		c.text(r, btn.label, -14, body, center)
 		return
 	}
 	x, y := r.x+29, r.y+32
 	if btn.id == closeToTray {
-		c.dot(x, y, 17, sea)
-		c.shape(green, 1.8, x, y-9, x, y+2)
-		c.shape(green, 1.8, x-5, y-3, x, y+2, x+5, y-3)
-		c.shape(green, 1.8, x-8, y+3, x-8, y+7, x+8, y+7, x+8, y+3)
+		c.dot(x, y, 17, pale)
+		c.shape(ink, 1.8, x, y-9, x, y+2)
+		c.shape(ink, 1.8, x-5, y-3, x, y+2, x+5, y-3)
+		c.shape(ink, 1.8, x-8, y+3, x-8, y+7, x+8, y+7, x+8, y+3)
 	} else {
-		c.dot(x, y, 17, 0xffebe8)
-		c.arc(x, y, 8, -52, 284, 2, red)
-		c.shape(red, 2, x, y-9, x, y)
+		c.dot(x, y, 17, pale)
+		c.arc(x, y, 8, -52, 284, 2, ink)
+		c.shape(ink, 2, x, y-9, x, y)
 	}
 	c.text(rect{r.x + 58, r.y + 6, 284, 26}, btn.label, -15, ink, left)
 	c.text(rect{r.x + 58, r.y + 31, 310, 25}, btn.detail, 13, subtle, left)

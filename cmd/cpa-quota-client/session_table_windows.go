@@ -1,9 +1,6 @@
 package main
 
-import (
-	"fmt"
-	"math"
-)
+import "fmt"
 
 func (c *canvas) drawSessionHeader() {
 	if c.listing() {
@@ -19,7 +16,7 @@ func (c *canvas) drawSessionHeader() {
 		return
 	}
 
-	status, fg, bg := "运行中", green, sea
+	status, fg, bg := "运行中", ink, pale
 	moment, caption := s.UsageAt, "用量记录"
 	if moment.IsZero() {
 		moment, caption = s.StartedAt, "开始于"
@@ -36,7 +33,7 @@ func (c *canvas) drawSessionHeader() {
 	x := 143
 	chipWidth := c.widthOf(status, -13, false) + 24
 	c.box(rect{x, 85, chipWidth, 25}, 8, bg)
-	c.text(rect{x + 5, 85, chipWidth - 10, 25}, status, -13, fg, center)
+	c.text(rect{x + 5, 85, chipWidth - 10, 25}, status, 13, fg, center)
 	x += chipWidth + 15
 	nameWidth := min(172, c.widthOf(s.Project, -14, false)+3)
 	c.text(rect{x, 81, nameWidth, 32}, s.Project, -14, ink, left)
@@ -45,8 +42,8 @@ func (c *canvas) drawSessionHeader() {
 	c.number(rect{x, 81, 82, 32}, id, 14, subtle, left)
 	x += c.widthOf(id, 14, true) + 16
 	if s.Model != "" {
-		c.box(rect{x, 90, 1, 14}, 0, 0xcbd7db)
-		c.text(rect{x + 15, 81, 615 - x - 15, 32}, s.Model, -14, green, left)
+		c.box(rect{x, 90, 1, 14}, 0, border)
+		c.text(rect{x + 15, 81, 615 - x - 15, 32}, s.Model, 14, body, left)
 	}
 }
 
@@ -54,9 +51,9 @@ func (c *canvas) drawSessionTable() {
 	c.text(rect{26, 72, 113, 35}, "Codex 会话", -19, ink, left)
 	summary := fmt.Sprintf("%d 个运行中", len(c.sessions))
 	chipWidth := c.widthOf(summary, -13, false) + 30
-	c.box(rect{143, 77, chipWidth, 25}, 8, sea)
-	c.dot(155, 89, 3, green)
-	c.text(rect{165, 77, chipWidth - 26, 25}, summary, -13, green, left)
+	c.box(rect{143, 77, chipWidth, 25}, 8, pale)
+	c.dot(155, 89, 3, blue)
+	c.text(rect{165, 77, chipWidth - 26, 25}, summary, 13, ink, left)
 	end := 818
 	if len(c.sessions) > sessionRows {
 		end = 556
@@ -73,8 +70,7 @@ func (c *canvas) drawSessionTable() {
 		b.h = 413
 	}
 	c.card(b)
-	c.box(rect{b.x, b.y, b.w, 34}, 14, ocean)
-	c.box(rect{b.x, b.y + 17, b.w, 17}, 0, ocean)
+	c.box(rect{44, b.y + 33, 750, 1}, 0, border)
 	for _, column := range []struct {
 		x, w int
 		s    string
@@ -82,7 +78,7 @@ func (c *canvas) drawSessionTable() {
 		{45, 143, "项目"}, {199, 83, "会话 ID"}, {288, 128, "模型"},
 		{433, 139, "上下文占用"}, {583, 110, "输出速度  TPS"}, {700, 99, "缓存命中率"},
 	} {
-		c.text(rect{column.x, b.y, column.w, 34}, column.s, -13, 0xd4f6eb, left)
+		c.text(rect{column.x, b.y, column.w, 34}, column.s, -13, body, left)
 	}
 }
 
@@ -90,13 +86,12 @@ func (c *canvas) drawSessionNav(id int, b rect, hot bool) {
 	c.box(b, 0, backdrop)
 	bg, fg := white, body
 	if hot {
-		bg, fg = sea, green
+		bg, fg = selectedFill, blueText
 	}
 	if !c.enabled(id) {
-		fg = 0x95a7ac
+		fg = disabledInk
 	}
-	c.box(b, 9, border)
-	c.box(b.inset(1), 8, bg)
+	c.frame(b, controlRadius, border, bg)
 	x, y := b.x+b.w/2, b.y+b.h/2
 	if id == idSessionExpand {
 		x = b.x + 18
@@ -126,7 +121,7 @@ func (c *canvas) drawSessionRow(row int, b rect, hot bool) {
 	}
 	c.box(b, 0, white)
 	if hot {
-		c.box(b.inset(1), 7, 0xf0f8f6)
+		c.box(b.inset(1), 7, backdrop)
 	}
 	if row != 0 {
 		c.box(rect{44, b.y, 750, 1}, 0, pale)
@@ -141,15 +136,12 @@ func (c *canvas) drawSessionRow(row int, b rect, hot bool) {
 	c.text(rect{288, b.y, 128, b.h}, model, 14, body, left)
 	m := metrics(s.Snapshot)
 
-	c.box(rect{433, y - 3, 64, 6}, 3, pale)
-	if m[0].percent > 0 {
-		c.box(rect{433, y - 3, max(1, int(math.Round(m[0].percent*.64))), 6}, 3, green)
-	}
+	c.bar(rect{433, y - 3, 64, 6}, m[0].percent, blue)
 	c.number(rect{500, b.y, 61, b.h}, m[0].value+m[0].unit, -15, ink, right)
 	c.sparkline(rect{583, y - 7, 40, 14}, s.History)
 	c.number(rect{628, b.y, 52, b.h}, m[1].value, -15, ink, right)
-	c.arc(710, y, 7, 0, 360, 2.6, 0xeae6f8)
-	c.arc(710, y, 7, -90, m[2].percent*3.6, 2.6, purple)
+	c.arc(710, y, 7, 0, 360, 2.6, pale)
+	c.arc(710, y, 7, -90, m[2].percent*3.6, 2.6, ink)
 	c.number(rect{720, b.y, 61, b.h}, m[2].value+m[2].unit, -15, ink, right)
 	c.shape(subtle, 1.5, 795, y-4, 799, y, 795, y+4)
 }

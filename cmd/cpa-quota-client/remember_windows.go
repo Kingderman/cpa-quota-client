@@ -55,21 +55,23 @@ func rememberProc(h uintptr, message uint32, w, l, id, callback uintptr) uintptr
 	return v
 }
 
+// 原生复选框的旧色名仍被像素检查引用，选中态跟随统一强调色。
+const green = blue
+
 func (c *canvas) drawCloseRemember(checked, focused bool) {
 	b := rememberBounds
 	c.box(b, 0, backdrop)
 	tile := rect{b.x + 1, b.y + 7, 18, 18}
-	line, label := color(0x9eb3b8), body
+	line, label := disabledInk, body
 	if checked || focused {
-		line, label = green, green
+		line, label = blue, ink
 	}
-	c.box(tile, 5, line)
-	c.box(tile.inset(1), 4, white)
+	c.frame(tile, 5, line, white)
 	if checked {
 		c.box(tile.inset(3), 3, green)
 	}
 	c.text(rect{b.x + 27, b.y, b.w - 27, b.h}, rememberLabel, 14, label, left)
 	if focused {
-		c.box(rect{b.x + 27, b.y + b.h - 5, 84, 2}, 1, green)
+		c.box(rect{b.x + 27, b.y + b.h - 5, 84, 2}, 1, blue)
 	}
 }

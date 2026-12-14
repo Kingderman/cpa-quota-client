@@ -5,19 +5,8 @@ import (
 	"math"
 )
 
-func (v *metricView) accent() (color, color) {
-	switch v.tab {
-	case idSpeedTab:
-		return blue, 0xeaf2ff
-	case idCacheTab:
-		return purple, 0xf2edff
-	}
-	return green, sea
-}
-
 func (c *canvas) metricButton(id int, b rect, hot bool) {
 	v := c.inspect
-	accent, tint := v.accent()
 	selected := id == v.tab || id == idRange20 && v.short || id == idRange60 && !v.short
 	bg, fg := backdrop, body
 	if id >= idRange20 {
@@ -25,18 +14,17 @@ func (c *canvas) metricButton(id int, b rect, hot bool) {
 	}
 	c.box(b, 0, bg)
 	if id == idMetricBack {
-		c.box(b, 9, border)
 		fill := white
 		if hot {
-			fill = sea
+			fill = pale
 		}
-		c.box(b.inset(1), 8, fill)
-		c.shape(green, 1.8, b.x+22, b.y+12, b.x+17, b.y+17, b.x+22, b.y+22)
+		c.frame(b, controlRadius, border, fill)
+		c.shape(body, 1.8, b.x+22, b.y+12, b.x+17, b.y+17, b.x+22, b.y+22)
 		c.text(rect{b.x + 26, b.y, b.w - 31, b.h}, "返回", -14, body, center)
 		return
 	}
 	if selected {
-		bg, fg = tint, accent
+		bg, fg = selectedFill, blueText
 	} else if hot {
 		bg = pale
 	}
@@ -48,15 +36,14 @@ func (c *canvas) metricButton(id int, b rect, hot bool) {
 			bg = pale
 		}
 		if selected {
-			bg, fg = accent, white
+			bg, fg = ink, white
 		}
 		c.box(b, 8, bg)
 		c.text(b, c.label(id), -13, fg, center)
 		return
 	}
 	if selected || hot {
-		c.box(b, 10, fg)
-		c.box(b.inset(1), 9, bg)
+		c.box(b, controlRadius, bg)
 	}
 	c.text(b, c.label(id), -14, fg, center)
 }
@@ -72,56 +59,41 @@ func (c *canvas) drawMetricPage() {
 	if v.task.ID != "" {
 		c.number(rect{129 + width, 84, 85, 35}, "#"+v.task.ID, 14, subtle, left)
 	}
-	statusCol, fill := body, border
-	if v.status == "运行中" {
-		statusCol, fill = green, sea
-	}
 	statusX := 225 + width
-	c.box(rect{statusX, 88, 81, 26}, 8, fill)
-	c.text(rect{statusX, 88, 81, 26}, v.status, -13, statusCol, center)
+	c.box(rect{statusX, 88, 81, 26}, 8, pale)
+	c.text(rect{statusX, 88, 81, 26}, v.status, 13, body, center)
 	if v.tab == idContextTab {
 		c.drawContextFoot()
 		return
 	}
 	speed := v.tab == idSpeedTab
-	accent, tint := v.accent()
 	names, values := v.summary()
 	for i := range names {
 		x := 26 + 269*i
 		card := rect{x, 134, 254, 86}
-		label, value := body, ink
-		if i == 0 {
-			bg := color(0x174fae)
-			if !speed {
-				bg = 0x603eb4
-			}
-			c.box(card, 14, bg)
-			label, value = tint, white
-		} else {
-			c.card(card)
-		}
+		c.card(card)
 		if i == 0 {
 			if speed {
-				c.icon("bolt", x+26, 157, label)
+				c.icon("bolt", x+26, 157, ink)
 			} else {
-				c.icon("cache", x+26, 157, label)
+				c.icon("cache", x+26, 157, ink)
 			}
 		} else {
 			d := 1
 			if i == 2 {
 				d = -1
 			}
-			c.shape(accent, 2, x+26, 157+d*6, x+26, 157-d*6)
-			c.shape(accent, 2, x+21, 157-d, x+26, 157-d*6, x+31, 157-d)
+			c.shape(ink, 2, x+26, 157+d*6, x+26, 157-d*6)
+			c.shape(ink, 2, x+21, 157-d, x+26, 157-d*6, x+31, 157-d)
 		}
-		c.text(rect{x + 42, 143, 185, 28}, names[i], -14, label, left)
-		c.number(rect{x + 18, 168, 180, 42}, values[i], -30, value, left)
+		c.text(rect{x + 42, 143, 185, 28}, names[i], -14, body, left)
+		c.number(rect{x + 18, 168, 180, 42}, values[i], -30, ink, left)
 		if values[i] != "—" {
 			unit := "%"
 			if speed {
 				unit = "TPS"
 			}
-			c.number(rect{x + 24 + c.widthOf(values[i], -30, true), 174, 58, 36}, unit, -16, label, left)
+			c.number(rect{x + 24 + c.widthOf(values[i], -30, true), 174, 58, 36}, unit, -16, body, left)
 		}
 	}
 
@@ -187,7 +159,6 @@ func (c *canvas) drawHistory() {
 	v := c.inspect
 	c.box(controls[idTrend].bounds, 0, white)
 	n := v.count()
-	accent, tint := v.accent()
 	if n == 0 {
 		heading, caption := "等待首条输出速度记录", "回复完成并写入计时数据后，这里将显示速度趋势。"
 		if v.tab == idCacheTab {
@@ -206,8 +177,8 @@ func (c *canvas) drawHistory() {
 	} else if v.cursor >= 0 {
 		state = "查看中"
 	}
-	c.box(rect{48, 290, 63, 25}, 8, tint)
-	c.text(rect{48, 290, 63, 25}, state, -13, accent, center)
+	c.box(rect{48, 290, 63, 25}, 8, selectedFill)
+	c.text(rect{48, 290, 63, 25}, state, 13, blueText, center)
 	c.text(rect{124, 286, 669, 31}, v.sampleInfo(), -14, body, left)
 	p := trendPlot
 	bottom, top := v.axis()
@@ -227,22 +198,22 @@ func (c *canvas) drawHistory() {
 	}
 	if n > 1 {
 		// 逐点连线，保留峰谷，避免平滑曲线生成未经采样的极值。
-		c.shape(tint, 0, append(pts, p.x+p.w, p.y+p.h, p.x, p.y+p.h)...)
-		c.shape(accent, 2.3, pts...)
+		c.shape(pale, 0, append(pts, p.x+p.w, p.y+p.h, p.x, p.y+p.h)...)
+		c.shape(ink, 1.8, pts...)
 	}
 	for i := 0; i < n; i++ {
 		x, y := pts[2*i], pts[2*i+1]
 		if i != selected && n <= 20 {
-			c.dot(x, y, 4, accent)
+			c.dot(x, y, 4, ink)
 			c.dot(x, y, 2, white)
 		}
 	}
 	x, y := pts[2*selected], pts[2*selected+1]
 	for yy := p.y; yy < p.y+p.h; yy += 6 {
-		c.box(rect{x, yy, 1, 3}, 0, accent)
+		c.box(rect{x, yy, 1, 3}, 0, blue)
 	}
 	c.dot(x, y, 7, white)
-	c.dot(x, y, 5, accent)
+	c.dot(x, y, 5, blue)
 	c.dot(x, y, 2, white)
 	ticks := min(n, 6)
 	for i := 0; i < ticks; i++ {
