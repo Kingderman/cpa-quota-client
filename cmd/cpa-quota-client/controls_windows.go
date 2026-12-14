@@ -262,7 +262,7 @@ func (a *desktop) label(id int) string {
 		return ""
 	case id >= idPriceRow:
 		if p, ok := a.catalog.at(id - idPriceRow); ok {
-			return a.catalog.priceSummary(p)
+			return a.catalog.priceSummary(p, a.showRMB)
 		}
 		return ""
 	case id == idQuota:

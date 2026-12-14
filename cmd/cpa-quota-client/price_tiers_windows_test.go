@@ -36,15 +36,16 @@ func exerciseTierPrices(t *testing.T) {
 	if app.catalog.pages() != 2 || len(app.catalog.items) != 7 {
 		t.Fatal("多档报价的行数或分页错误")
 	}
-	check(idPriceRow, "统一计价", "全部长度", "7.2 折", "费用倍率 x0.5（按折后基础输入价）")
-	check(idPriceRow+1, "分段计价", "≤ 200,000")
-	check(idPriceRow+2, "200,001 – 500,000", "未提供", "费用倍率 x6.25")
+	check(idPriceRow, "统一计价", "全部长度", "7.2 折", "费用倍率 x0.5（按本档折后输入价）", "输出价格 1.60 USD / 百万 Token")
+	check(idPriceRow+1, "分段计价", "≤ 200,000", "费用倍率 x6.25", "输出价格 12.00 USD / 百万 Token")
+	check(idPriceRow+2, "200,001 – 500,000", "未提供", "费用倍率 x9.38", "输出价格 15.00 USD / 百万 Token")
 	if app.shown(idPriceCurrency) || strings.Contains(readText(app.handles[idPriceRow], 512), "0.40") ||
 		strings.Contains(readText(app.handles[idPriceRow+2], 512), "×") {
-		t.Fatal("一级列表不应显示换算按钮、档位倍率或金额")
+		t.Fatal("一级列表不应挤入换算按钮、输入价或详情中的原始阶梯倍数")
 	}
-	check(idPriceRow+3, "≥ 500,001")
-	check(idPriceRow+4, "整笔计价", "≤ 128,000", "CNY", "费用倍率 x3.21")
+	check(idPriceRow+3, "≥ 500,001", "费用倍率 x12.5", "输出价格 18.00 USD / 百万 Token")
+	check(idPriceRow+4, "整笔计价", "≤ 128,000", "费用倍率 x3.21", "输出价格 76.00 CNY / 百万 Token")
+	check(idPriceRow+5, "128,001 – 256,000", "费用倍率 x3.86", "输出价格 95.00 CNY / 百万 Token")
 	setText(app.handles[idFilter], "standard")
 	if app.catalog.pages() != 0 || app.shown(idPriceRow) || readText(app.handles[idPriceRow], 512) != "" {
 		t.Fatal("基准模型的任何档位都不能通过搜索进入列表")
@@ -53,7 +54,7 @@ func exerciseTierPrices(t *testing.T) {
 	if len(app.catalog.visible) != 3 {
 		t.Fatal("模型过滤应完整保留所有档位")
 	}
-	check(idPriceRow+1, "费用倍率 x6.25")
+	check(idPriceRow+1, "费用倍率 x9.38", "输出价格 15.00 USD / 百万 Token")
 	click(idPriceRow + 1)
 	if !app.shown(idPriceInfo) || app.shown(idSync) || app.shown(idFilter) {
 		t.Fatal("未显示独立的价格详情")
@@ -79,7 +80,7 @@ func exerciseTierPrices(t *testing.T) {
 	if app.catalog.index != 1 || !app.shown(idPriceRow) {
 		t.Fatal("跨页翻档后应定位到末档所在页")
 	}
-	check(idPriceRow, "≥ 256,001", "费用倍率 x3.21")
+	check(idPriceRow, "≥ 256,001", "费用倍率 x4.82", "输出价格 95.00 CNY / 百万 Token")
 	click(idPrev)
 	click(idPriceRow)
 	check(idPriceInfo, "统一计价", "7.2 折", "本档原价 0.555555，现价 0.40", "本档原价 2.222222，现价 1.60")
@@ -97,7 +98,9 @@ func exerciseTierPrices(t *testing.T) {
 	check(idPriceCurrency, "显示原币种")
 	check(idPriceInfo, "CNY", "固定汇率 ×7", "基础价 35.00", "倍率 1.5×", "本档单价 52.50")
 	click(idPriceBack)
-	check(idPriceRow+1, "费用倍率 x6.25")
+	check(idPriceRow, "费用倍率 x6.25", "输出价格 84.00 CNY* / 百万 Token")
+	check(idPriceRow+1, "费用倍率 x9.38", "输出价格 105.00 CNY* / 百万 Token", "固定汇率 1 USD = 7 CNY")
+	check(idPriceRow+2, "费用倍率 x12.5", "输出价格 126.00 CNY* / 百万 Token")
 	click(idPriceRow + 1)
 	check(idPriceInfo, "200,001 – 500,000", "本档单价 52.50")
 	click(idPriceCurrency)
@@ -105,6 +108,7 @@ func exerciseTierPrices(t *testing.T) {
 	click(idTierNext)
 	check(idPriceInfo, "≥ 500,001", "本档单价 10.00")
 	click(idPriceBack)
+	check(idPriceRow+1, "费用倍率 x9.38", "输出价格 15.00 USD / 百万 Token")
 	if readText(app.handles[idFilter], 32) != "large" || len(app.catalog.visible) != 3 {
 		t.Fatal("换算不应清除筛选")
 	}
@@ -115,6 +119,10 @@ func exerciseTierPrices(t *testing.T) {
 	if cny := readText(app.handles[idPriceInfo], 1024); strings.Contains(cny, "固定汇率") {
 		t.Fatal("不应对原始人民币报价再次换算")
 	}
+	click(idPriceBack)
+	check(idPriceRow+4, "费用倍率 x3.21", "输出价格 76.00 CNY / 百万 Token")
+	check(idPriceRow+5, "费用倍率 x3.86", "输出价格 95.00 CNY / 百万 Token")
+	click(idPriceRow + 4)
 	click(idPriceCurrency)
 	click(idPriceBack)
 	for i, got := range app.catalog.items {

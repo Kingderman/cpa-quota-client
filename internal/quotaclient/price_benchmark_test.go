@@ -20,26 +20,55 @@ func TestIsStandard(t *testing.T) {
 	}
 }
 
-func TestPriceBenchmarkDiscountedBase(t *testing.T) {
-	// 模型按整笔、基准按分段，基准自带 7.2 折。倍率只取服务端 360000 / 720000。
+func TestPriceBenchmarkDiscountedTiers(t *testing.T) {
+	// 基准有折扣和两档报价，始终只用折后基础价 720000。模型各档分别按 1、1.5、2 倍计。
 	model := withTiers(strings.Replace(samplePrice, "1234567", "360000", 1), "whole", tierOne+","+tierTwo)
 	ref := withTiers(priceWithDiscount, "progressive", tierTwo)
 	raw, err := decodePrices([]byte(`{"items":[`+model+","+ref+`]}`), testKey)
 	if err != nil || len(raw) != 5 {
 		t.Fatalf("阶梯报价解码失败：%v, %v", raw, err)
 	}
+	want := map[int64]string{0: "x0.5", 200001: "x0.75", 500001: "x1"}
 	for range 2 {
 		before := slices.Clone(raw)
 		b := NewPriceBenchmark(raw)
 		for _, p := range raw {
-			if !p.IsStandard() && b.Label(p) != "x0.5" {
-				t.Errorf("折扣或阶梯重复计算：%+v 得到 %q", p, b.Label(p))
+			if p.IsStandard() {
+				continue
+			}
+			if got := b.Label(p); got == "" || got != want[p.MinContextTokens] {
+				t.Errorf("本档相对基准倍率错误：%+v 得到 %q", p, got)
 			}
 		}
 		if !slices.Equal(raw, before) {
 			t.Fatal("建立基准不应修改原报价")
 		}
 		slices.Reverse(raw)
+	}
+}
+
+func TestPriceBenchmarkTierPrecision(t *testing.T) {
+	for _, tc := range []struct {
+		currency, refCurrency string
+		input, milli, ref     int64
+		want                  string
+	}{
+		// 先舍入 1/3、先把本档单价舍入到整数微单位或逐档累乘都会出错。
+		{"USD", "USD", 1, 3014, 3, "x1"},
+		{"USD", "USD", 1, 3015, 3, "x1.01"},
+		{"CNY", "USD", 7, 5, 1, "x0.01"},
+		{"USD", "CNY", 1, 5, 7, "x0.01"},
+		{"USD", "CNY", math.MaxInt64, maxMultiplier, 1, "x64563604257983430649000"},
+		{"CNY", "USD", math.MaxInt64, maxMultiplier, math.MaxInt64, "x142.86"},
+		{"USD", "USD", 0, 1500, 1, "x0"},
+		{"USD", "USD", 1, -1, 1, ""},
+		{"USD", "USD", 1, maxMultiplier + 1, 1, ""},
+	} {
+		b := NewPriceBenchmark([]Price{{Model: "standard", Currency: tc.refCurrency, InputMicro: tc.ref}})
+		p := Price{Model: "m", Currency: tc.currency, InputMicro: tc.input, InputMilli: tc.milli, OutputMilli: 2750}
+		if got := b.Label(p); got != tc.want {
+			t.Errorf("%+v 得到 %q", tc, got)
+		}
 	}
 }
 

@@ -28,13 +28,12 @@ func (c *canvas) drawModelCell(row int, b rect, p quotaclient.Price, g modelSpan
 	}
 }
 
-// 同一模型的不同原币报价可能折扣相同而费用倍率不同，反之亦然。
-// 两列分别合并当前页内连续且显示值相同的单元格。
-func (c catalog) labelSpan(row int, g modelSpan, format func(quotaclient.Price) string) (first, last int) {
+// 只合并同一模型下连续且相同的折扣，不跨越不同币种的不同折扣。
+func (c catalog) discountSpan(row int, g modelSpan) (first, last int) {
 	first, last = row, row
 	label := func(i int) string {
 		p, _ := c.at(i)
-		return format(p)
+		return discountText(p)
 	}
 	value := label(row)
 	for first > g.first && label(first-1) == value {
@@ -46,16 +45,23 @@ func (c catalog) labelSpan(row int, g modelSpan, format func(quotaclient.Price) 
 	return first, last
 }
 
-func (c *canvas) drawRatio(cell rect, label string) {
-	if label == "—" {
-		c.number(cell, label, 14, subtle, center)
-		return
+func (c *canvas) drawTierLabels(labels tierLabels, uniform bool) {
+	draw := func(label tierLabel, fg color) {
+		c.number(label.bounds, label.text, label.size, fg, center)
 	}
-	size := 15
-	for size > 10 && c.widthOf(label, -size, true) > cell.w-4 {
-		size--
+	if uniform {
+		c.text(labels.context.bounds, labels.context.text, labels.context.size, subtle, center)
+	} else {
+		draw(labels.context, body)
+		draw(labels.upper, body)
 	}
-	c.number(cell, label, -size, ink, center)
+	if labels.ratio.text == "—" {
+		c.number(labels.ratio.bounds, labels.ratio.text, 14, subtle, center)
+	} else {
+		draw(labels.ratio, ink)
+	}
+	draw(labels.output, ink)
+	draw(labels.currency, subtle)
 }
 
 func (c *canvas) drawDiscountBadge(cell rect, p quotaclient.Price) {

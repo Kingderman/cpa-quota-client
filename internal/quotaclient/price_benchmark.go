@@ -39,10 +39,12 @@ func NewPriceBenchmark(raw []Price) PriceBenchmark {
 	return b
 }
 
-// Label 按服务端折后基础输入价比较，不重复打折，也不套用上下文阶梯倍率。
+// Label 用本档折后输入单价除以 standard 的折后基础输入价。各档独立，不累乘，
+// 不叠加折扣或基准模型的阶梯倍率。分段计价时展示的是本段倍率而非整笔加权倍率。
 // 优先同币种，只有缺少同币种基准时才按固定汇率跨币种比较。无法比较时返回空串。
 func (b PriceBenchmark) Label(p Price) string {
-	if p.InputMicro < 0 || (p.Currency != "USD" && p.Currency != "CNY") {
+	if p.InputMicro < 0 || p.InputMilli < 0 || p.InputMilli > maxMultiplier ||
+		(p.Currency != "USD" && p.Currency != "CNY") {
 		return ""
 	}
 	ref, same := b.refs[p.Currency]
@@ -59,6 +61,9 @@ func (b PriceBenchmark) Label(p Price) string {
 
 	// 先在有理数上完成换算，再一次性四舍五入，避免 int64 溢出和浮点舍入误差。
 	ratio := big.NewRat(p.InputMicro, ref.inputMicro)
+	if p.InputMilli != 0 && p.InputMilli != baseMilli {
+		ratio.Mul(ratio, big.NewRat(p.InputMilli, baseMilli))
+	}
 	if !same {
 		fx := big.NewRat(cnyPerUSD, 1)
 		if p.Currency == "USD" {

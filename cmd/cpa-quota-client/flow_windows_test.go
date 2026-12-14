@@ -139,8 +139,9 @@ func TestHiddenWindowFlow(t *testing.T) {
 	click(idSync)
 	deliver(false)
 	row := readText(app.handles[idPriceRow], 512)
-	if app.catalog.pages() != 2 || app.catalog.status != "" || !strings.Contains(row, "未提供") || strings.Contains(row, "1.234567") {
-		t.Fatalf("旧版服务应显示折扣未提供，不在列表中透露单价：%s", row)
+	if app.catalog.pages() != 2 || app.catalog.status != "" || !strings.Contains(row, "未提供") || strings.Contains(row, "1.234567") ||
+		!strings.Contains(row, "费用倍率 —") || !strings.Contains(row, "输出价格 2.00 USD / 百万 Token") {
+		t.Fatalf("旧版服务缺少折扣和基准时也应显示输出价，不在列表中显示输入价：%s", row)
 	}
 	click(idPriceRow)
 	if !strings.Contains(readText(app.handles[idPriceInfo], 512), "1.234567") {
@@ -181,7 +182,8 @@ func TestHiddenWindowFlow(t *testing.T) {
 	click(idSync)
 	deliver(false)
 	row = readText(app.handles[idPriceRow], 512)
-	if len(app.catalog.visible) != 1 || !strings.Contains(row, "model-01") || !strings.Contains(row, "费用倍率 —") {
+	if len(app.catalog.visible) != 1 || !strings.Contains(row, "model-01") || !strings.Contains(row, "费用倍率 —") ||
+		!strings.Contains(row, "输出价格 0.05 USD / 百万 Token") {
 		t.Fatalf("新报价缺少基准时应保留搜索词并清除旧倍率：%s", row)
 	}
 	exerciseExactPriceDetails(t)

@@ -6,13 +6,6 @@ import (
 	"github.com/Kingderman/cpa-quota-client/internal/quotaclient"
 )
 
-var priceHead = [...]string{"模型 / 计价", "当前折扣", "费用倍率", "上下文长度 (Token)", "原币种"}
-var priceCells = [...]rect{
-	// 模型列保持在 x=181，不随星标位置变化。
-	// 右侧仍在 x=244 截止，长名称由原生绘制省略，避免覆盖折扣。
-	{118, 0, 126, 0}, {250, 0, 120, 0}, {370, 0, 152, 0}, {522, 0, 160, 0}, {690, 0, 70, 0},
-}
-
 func (c *canvas) drawPrices() {
 	cat := c.catalog
 	if p, ok := cat.selectedPrice(); ok {
@@ -21,7 +14,7 @@ func (c *canvas) drawPrices() {
 		return
 	}
 	c.text(rect{26, 84, 207, 33}, "模型价目表", -20, ink, left)
-	c.text(rect{26, 116, 207, 25}, "倍率按折后基础输入价计算", 13, subtle, left)
+	c.text(rect{26, 116, 207, 25}, "倍率按本档折后输入价计算", 13, subtle, left)
 	if c.shown(idFilter) {
 		c.field(idFilter, rect{510, 96, 164, 38})
 		c.icon("search", 529, 115, subtle)
@@ -29,6 +22,10 @@ func (c *canvas) drawPrices() {
 	c.card(rect{26, 157, 792, 373})
 	for i, b := range priceCells {
 		b.y, b.h = 157, 41
+		if i == 4 {
+			b.y, b.h = 159, 20
+			c.text(rect{b.x, 178, b.w, 18}, "每百万 Token", 11, subtle, center)
+		}
 		c.text(b, priceHead[i], -13, subtle, center)
 	}
 	c.box(rect{48, 198, 748, 1}, 0, border)
@@ -55,6 +52,14 @@ func (c *canvas) drawPrices() {
 		}
 		c.box(rect{48, 475, 748, 1}, 0, pale)
 		count := fmt.Sprintf("共 %d 条报价    /    第 %d 页，共 %d 页", len(cat.visible), cat.index+1, cat.pages())
+		if c.showRMB {
+			for row := range priceRows {
+				if p, ok := cat.at(row); ok && convertPriceToRMB(p, true) {
+					count += "    ·    * 固定换算：1 USD = 7 CNY"
+					break
+				}
+			}
+		}
 		c.text(rect{50, 481, 540, 42}, count, 13, body, left)
 	}
 	if !cat.updated.IsZero() && c.request.cancel == nil {
@@ -73,8 +78,7 @@ func (c *canvas) drawPriceRow(row int, b rect, hot bool) {
 		return
 	}
 	g := c.catalog.modelSpan(row)
-	first, last := c.catalog.labelSpan(row, g, discountText)
-	ratioFirst, ratioLast := c.catalog.labelSpan(row, g, c.catalog.ratioText)
+	first, last := c.catalog.discountSpan(row, g)
 	c.box(b, 0, white)
 	// 各列可以独立跨行：分隔线和鼠标悬停色都不能横穿合并格。
 	section := func(x1, x2, first, last int) {
@@ -88,33 +92,13 @@ func (c *canvas) drawPriceRow(row int, b rect, hot bool) {
 	}
 	section(b.x, priceCells[1].x, g.first, g.last)
 	section(priceCells[1].x, priceCells[2].x, first, last)
-	section(priceCells[2].x, priceCells[3].x, ratioFirst, ratioLast)
-	section(priceCells[3].x, b.x+b.w, row, row)
+	section(priceCells[2].x, b.x+b.w, row, row)
 	c.drawModelCell(row, b, p, g)
 	// 合并格可跨两个独立的原生按钮。按整组的绝对坐标绘制，由各自 DIB 裁剪。
-	merged := func(r rect, first, last int) rect {
-		r.y, r.h = b.y+(first-row)*b.h, (last-first+1)*b.h
-		return r
-	}
-	c.drawDiscountBadge(merged(priceCells[1], first, last), p)
-	c.drawRatio(merged(priceCells[2], ratioFirst, ratioLast), c.catalog.ratioText(p))
-	r := priceCells[3]
-	interval := contextRange(p)
-	if p.ContextMode == "" {
-		c.text(rect{r.x, b.y, r.w, b.h}, interval, 13, subtle, center)
-	} else if p.MinContextTokens > 0 && p.MaxContextTokens > 0 && c.widthOf(interval, 13, true) > r.w-4 {
-		c.number(rect{r.x, b.y + 2, r.w, 21}, "≥ "+exactTokens(p.MinContextTokens), 11, body, center)
-		c.number(rect{r.x, b.y + 22, r.w, 21}, "≤ "+exactTokens(p.MaxContextTokens), 11, body, center)
-	} else {
-		size := 13
-		if c.widthOf(interval, size, true) > r.w-4 {
-			size = 11
-		}
-		c.number(rect{r.x, b.y, r.w, b.h}, interval, size, body, center)
-	}
-	r = priceCells[4]
-	c.box(rect{r.x + 5, b.y + 11, r.w - 10, 24}, 7, pale)
-	c.number(rect{r.x, b.y, r.w, b.h}, p.Currency, -13, body, center)
+	badge := priceCells[1]
+	badge.y, badge.h = b.y+(first-row)*b.h, (last-first+1)*b.h
+	c.drawDiscountBadge(badge, p)
+	c.drawTierLabels(c.catalog.tierLabels(p, b, c.showRMB, c.widthOf), p.ContextMode == "")
 	c.shape(subtle, 1.5, 781, b.y+19, 785, b.y+23, 781, b.y+27)
 }
 

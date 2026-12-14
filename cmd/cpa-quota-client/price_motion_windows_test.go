@@ -97,13 +97,14 @@ func TestDiscountPresentation(t *testing.T) {
 	a.catalog.items = []quotaclient.Price{p, p, q}
 	a.catalog.filter("")
 	for i, want := range [][2]int{{0, 1}, {0, 1}, {2, 2}} {
-		first, last := a.catalog.labelSpan(i, a.catalog.modelSpan(i), discountText)
+		first, last := a.catalog.discountSpan(i, a.catalog.modelSpan(i))
 		if [2]int{first, last} != want {
 			t.Fatalf("相同折扣的合并范围有误：第 %d 行为 %d–%d", i, first, last)
 		}
 	}
-	if s := a.label(idPriceRow); !strings.Contains(s, "7.2 折") || strings.Contains(s, "1.08") || strings.Contains(s, "0.72") {
-		t.Fatalf("一级列表应提供对应的折扣，不列出金额：%s", s)
+	if s := a.label(idPriceRow); !strings.Contains(s, "7.2 折") || !strings.Contains(s, "输出价格 0.720001 USD / 百万 Token") ||
+		strings.Contains(s, "1.08") || strings.Contains(s, "1.000001") {
+		t.Fatalf("一级列表应提供对应的折扣和本档输出价，不显示输入价或划线原价：%s", s)
 	}
 	a.catalog.detail = 1
 	a.priceMotion = &priceMotion{}
@@ -119,7 +120,7 @@ func TestDiscountPresentation(t *testing.T) {
 	}
 }
 
-func TestCatalogMergesDiscountAndRatioIndependently(t *testing.T) {
+func TestCatalogMergesOnlyMatchingDiscounts(t *testing.T) {
 	p := quotaclient.Price{Model: "same", Currency: "USD", InputMicro: 1_000_000}
 	q := quotaclient.Price{Model: "same", Currency: "CNY", InputMicro: 14_000_000}
 	for _, sameRatio := range []bool{true, false} {
@@ -132,10 +133,9 @@ func TestCatalogMergesDiscountAndRatioIndependently(t *testing.T) {
 		c := newCatalog([]quotaclient.Price{p, q, {Model: "standard", Currency: "USD", InputMicro: 1_000_000}}, time.Now())
 		c.filter("")
 		g := c.modelSpan(0)
-		_, discountEnd := c.labelSpan(0, g, discountText)
-		_, ratioEnd := c.labelSpan(0, g, c.ratioText)
-		if (ratioEnd == 1) != sameRatio || (discountEnd == 1) == sameRatio {
-			t.Fatal("同一模型不同币种的折扣和费用倍率应分别按相同值合并")
+		_, discountEnd := c.discountSpan(0, g)
+		if (c.ratioText(p) == c.ratioText(q)) != sameRatio || (discountEnd == 1) == sameRatio {
+			t.Fatal("同一模型不同币种是否合并折扣不能由费用倍率决定")
 		}
 	}
 }

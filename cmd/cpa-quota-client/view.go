@@ -220,9 +220,19 @@ func (c catalog) ratioText(p quotaclient.Price) string {
 	return "—"
 }
 
-// 列表只比较折后基础输入价，具体金额和各类别的档位倍率留在详情页。
-func (c catalog) priceSummary(p quotaclient.Price) string {
-	return fmt.Sprintf("%s，当前折扣 %s，费用倍率 %s（按折后基础输入价），%s，上下文长度 %s，%s。查看详情", p.Model, discountText(p), c.ratioText(p), priceMode(p), contextRange(p), p.Currency)
+// 与详情页共用本档输出价的换算和精度；不使用输入倍率或基准模型定价。
+func outputPriceText(p quotaclient.Price, rmb bool) string {
+	_, current := p.DisplayPrices(quotaclient.PriceOutput, convertPriceToRMB(p, rmb))
+	return current
+}
+
+func (c catalog) priceSummary(p quotaclient.Price, rmb bool) string {
+	conversion := ""
+	if convertPriceToRMB(p, rmb) {
+		conversion = "（固定汇率 1 USD = 7 CNY）"
+	}
+	return fmt.Sprintf("%s，%s，当前折扣 %s，上下文长度 %s，费用倍率 %s（按本档折后输入价），输出价格 %s %s / 百万 Token%s。查看详情",
+		p.Model, priceMode(p), discountText(p), contextRange(p), c.ratioText(p), outputPriceText(p, rmb), displayPriceCurrency(p, rmb), conversion)
 }
 
 func convertPriceToRMB(p quotaclient.Price, rmb bool) bool {

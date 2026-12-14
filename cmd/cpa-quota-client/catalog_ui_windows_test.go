@@ -94,10 +94,11 @@ func TestCatalogStarPreview(t *testing.T) {
 	for i, name := range []string{"gpt-6.3-terra", "gpt-6.2-astra", "gpt-6.3-luna", "gpt-6.3-sol", "gpt-6.3-astra", "gpt-6.1-astra"} {
 		p := quotaclient.Price{Model: name, Currency: "USD", InputMicro: []int64{500_000, 1_200_000, 250_000, 800_000, 2_000_000, 1_000_000}[i],
 			Discount: &quotaclient.PriceDiscount{GlobalBPS: 10000, ModelBPS: []int64{5000, 8000, 5000, 8000, 10000, 8000}[i]}}
+		p.OutputMicro = p.InputMicro * 5
 		if name == "gpt-6.2-astra" {
 			p.ContextMode, p.MaxContextTokens = "progressive", 200000
 			rows = append(rows, p)
-			p.MinContextTokens, p.MaxContextTokens, p.InputMilli = 200001, 0, 1500
+			p.MinContextTokens, p.MaxContextTokens, p.InputMilli, p.OutputMilli = 200001, 0, 1500, 1250
 		}
 		rows = append(rows, p)
 	}
@@ -108,6 +109,9 @@ func TestCatalogStarPreview(t *testing.T) {
 		a.catalog = newCatalog(rows, time.Date(2026, 12, 14, 12, 0, 0, 0, time.Local))
 		a.catalog.filterOrdered("", a.catalogPrefs)
 		a.preview(t, dir, "catalog-stars")
+		a.showRMB = true
+		a.preview(t, dir, "catalog-stars-rmb")
+		a.showRMB = false
 		for i := range priceRows {
 			id := idPriceStar + i
 			g := a.catalog.modelSpan(i)

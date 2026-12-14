@@ -43,7 +43,10 @@ Windows x64 原生桌面客户端。打开就能查看本机 Codex 各个会话�
 ![上下文分项](docs/images/context.png)
 ![输出速度历史](docs/images/speed.png)
 ![缓存命中率历史](docs/images/cache.png)
-![模型排序、星标收藏与上下文阶梯价目表](docs/images/catalog-tiers.png)
+![旧版界面：模型排序、星标收藏与上下文分档](docs/images/catalog-tiers.png)
+
+上图是旧版价目表。v0.1.2 在当前折扣右侧依次显示上下文长度、该档费用倍率和输出价格。
+
 ![价格详情：服务端原价和现价](docs/images/tier-details.png)
 ![设置](docs/images/settings-tray.png)
 ![退出选项](docs/images/close-remember.png)
@@ -52,12 +55,12 @@ Windows x64 原生桌面客户端。打开就能查看本机 Codex 各个会话�
 
 ## 从源码构建
 
-在 Windows x64 上使用 Go 1.26+ 和 PowerShell 5.1+。构建正式版需要将 MinGW 的 `windres.exe` 加入 PATH。下面以 0.1.1 为例：
+在 Windows x64 上使用 Go 1.26+ 和 PowerShell 5.1+。构建正式版需要将 MinGW 的 `windres.exe` 加入 PATH。下面以 0.1.2 为例：
 
 ```powershell
 go mod download
 go test ./...
-.\scripts\build-client.ps1 -Version '0.1.1'
+.\scripts\build-client.ps1 -Version '0.1.2'
 ```
 
 脚本生成 `build/cpa-quota-client-windows-amd64.zip` 和 `build/SHA256SUMS.txt`，不自动发布。省略 `-Version` 时只识别当前提交上的正式版本标签；无标签则生成不支持更新的开发版。详见[构建与发布](docs/client-quota.md#从源码构建)及[本机验证指南](docs/client-quota.md#在本机验证界面)。
