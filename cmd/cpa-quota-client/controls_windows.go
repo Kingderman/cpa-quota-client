@@ -56,6 +56,8 @@ const (
 	idQuery
 	idQuotaPercent
 	idQuotaAmount
+	idBankedStatus
+	idBankedRedeem
 	idStats
 	idSpeed
 	idCache
@@ -87,6 +89,8 @@ var controls = func() [idEnd]control {
 		idQuery:          {overview, action, "查询额度", rect{666, 304, 128, 38}},
 		idQuotaPercent:   {overview, action, "百分比", rect{482, 304, 85, 38}},
 		idQuotaAmount:    {overview, action, "金额", rect{567, 304, 85, 38}},
+		idBankedStatus:   {overview, readout, "Banked Reset", rect{192, 304, 183, 38}},
+		idBankedRedeem:   {overview, action, "重置额度", rect{380, 304, 89, 38}},
 		idSync:           {prices, action, "同步价格", rect{688, 96, 130, 38}},
 		idOrderNewest:    {prices, action, "最新优先", rect{238, 96, 86, 38}},
 		idOrderPriceAsc:  {prices, action, "输入价升序", rect{324, 96, 86, 38}},
@@ -170,6 +174,8 @@ func (a *desktop) shown(id int) bool {
 		return false
 	case id == idQuota || id == idQuery || id == idQuotaPercent || id == idQuotaAmount:
 		return !a.fullList()
+	case id == idBankedStatus || id == idBankedRedeem:
+		return a.configured() && !a.fullList()
 	case id == idSessionExpand:
 		return a.listing() && len(a.sessions) > sessionRows
 	case id >= idStats && id <= idCache:
@@ -203,7 +209,11 @@ func (a *desktop) enabled(id int) bool {
 		return a.sessionPage > 0
 	case idSessionNext:
 		return a.sessionPage+1 < a.sessionPages()
-	case idQuery, idSync, idFilter, idOrderNewest, idOrderPriceAsc, idOrderPriceDesc:
+	case idQuery:
+		return a.request.cancel == nil && !a.banked.writePending() && !a.banked.confirming
+	case idBankedRedeem:
+		return a.request.cancel == nil && !a.banked.pending() && !a.banked.confirming && a.banked.status.CanRedeem()
+	case idSync, idFilter, idOrderNewest, idOrderPriceAsc, idOrderPriceDesc:
 		return a.request.cancel == nil
 	case idPrev:
 		return a.catalog.index > 0
@@ -246,6 +256,10 @@ func (a *desktop) label(id int) string {
 		return "额度显示，" + controls[id].label + "，" + state
 	case id == idQuery && a.request.cancel != nil:
 		return "查询中…"
+	case id == idBankedStatus:
+		return a.bankedCaption()
+	case id == idBankedRedeem && a.banked.phase == bankedRedeem:
+		return "重置中…"
 	case id == idSync && a.request.cancel != nil:
 		return "同步中…"
 	case id >= idCloseAsk && id <= idCloseExit:
@@ -289,6 +303,9 @@ func (a *desktop) label(id int) string {
 	case id == idQuota:
 		if a.request.cancel != nil {
 			return "正在查询额度"
+		}
+		if a.banked.phase == bankedRecheck {
+			return "正在刷新额度"
 		}
 		rows, status := a.reading.displayed(a.quotaAmounts)
 		performance := a.reading.performance.description()
@@ -445,7 +462,7 @@ func (a *desktop) intercept(m winMsg) bool {
 		a.keyboard = false
 		if a.motion != nil {
 			id := a.fromHandle(m.Window)
-			if id == idQuery || id == idQuotaPercent || id == idQuotaAmount || id == idTrend || id == idRange20 || id == idRange60 {
+			if id == idQuery || id == idQuotaPercent || id == idQuotaAmount || id == idBankedRedeem || id == idTrend || id == idRange20 || id == idRange60 {
 				// 不将点击交给尚未落位的查询按钮或图表。
 				a.stopMetricMotion()
 				return true

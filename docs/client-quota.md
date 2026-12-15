@@ -1,6 +1,6 @@
 # CPA 额度助手与客户端额度查询
 
-Windows 版 **CPA 额度助手** 把本机 Codex 会话指标、插件 Key 额度、最近一次请求的性能和模型价目表放在一个窗口。无需配置 Key 即可查看本机指标。手动查询额度成功后会附带查询一次性能。价目表也由用户手动同步。配置 CPA 连接后，助手还会按新近响应自动核对 Fast 状态。
+Windows 版 **CPA 额度助手** 把本机 Codex 会话指标、插件 Key 额度、重置次数、最近一次请求的性能和模型价目表放在一个窗口。无需配置 Key 即可查看本机指标。手动查询额度成功后，客户端还会查询性能和重置次数。价目表由用户手动同步。配置 CPA 连接后，助手会按当前任务和新近响应自动核对 Fast 状态。
 
 ## 使用 Windows 客户端
 
@@ -13,9 +13,25 @@ Windows 版 **CPA 额度助手** 把本机 Codex 会话指标、插件 Key 额�
 
 跟随 ChatGPT 和登录自启均可选。跟随模式会在当前用户的 ChatGPT 进程退出后隐藏窗口，保留后台监听，直到进程重新启动。关闭 ChatGPT 窗口后若其进程仍驻留后台，助手会保持显示。再次双击助手可以恢复独立窗口。
 
+### Banked Reset
+
+点「概览 → 查询额度」，在「可用额度」查看当前 Key 储存的重置次数。**查询不会扣次**。重置次数由管理员发放，正常的周期刷新不会清零。
+
+| 看到的状态 | 如何处理 |
+| --- | --- |
+| 有剩余次数、独立计额，且有可重置的已结算用量 | 点击「重置额度」，核对提示后确认 |
+| 剩余 0 次 | 需要管理员为此 Key 发放次数 |
+| 只有在途请求，或用量已经重置 | 等出现新的已结算用量后再查询 |
+| 共享计额 | 当前 Key 无法单独重置共享额度 |
+| 服务器未开通或查询失败 | 检查插件版本和连接，普通额度仍可单独查询 |
+
+每次成功重置消耗 **1 次**，恢复当前 Key 已设限的时段、日、周、月和总额度。限额、周期起止时间、历史账单和其他 Key 不变。在途请求仍会占用额度，后续结算照常扣费，因此刷新后可能低于 100%。
+
+取消确认不会发出兑换请求。提交后请等界面刷新。若请求超时、网络断开或另一台设备先用掉了次数，请核对最新剩余次数和额度，再决定是否再次确认。程序不会自动重发兑换请求。
+
 ### 最近一次请求的性能
 
-从 v0.1.5 起，点「概览 → 查询额度」，查到额度后可在「可用额度」底部看到「此 Key 最近一次请求」。每次手动查询成功后，客户端只追加一次性能查询。打开程序、切换金额和百分比、浏览本机会话或同步价格时不会查询性能数据。
+点「概览 → 查询额度」，查到额度后可在「可用额度」底部看到「此 Key 最近一次请求」。每次手动查询成功后，客户端另行查询一次性能。打开程序、切换金额和百分比、浏览本机会话或同步价格时不会查询性能数据。
 
 这一行显示**当前 Key** 最近一次成功完成且已入库的请求，包括在其他设备发起的请求。共享额度组的其他 Key 不会混入。如果请求刚刚结束，用量仍在等待补报，服务器可能仍返回上一笔记录，稍后再点一次「查询额度」即可。上方的 Codex 会话卡与悬浮窗按本机日志更新，所以两处速度可能不同。
 
@@ -168,7 +184,7 @@ Windows 版 **CPA 额度助手** 把本机 Codex 会话指标、插件 Key 额�
 ```powershell
 go mod download
 go test ./...
-.\scripts\build-client.ps1 -Version '0.1.5'
+.\scripts\build-client.ps1 -Version '0.1.6'
 ```
 
 程序只接受内置的 GitHub 仓库 `Kingderman/cpa-quota-client` 和 Gitee 仓库 `thomas-zhong/cpa-quota-client`，不能输入任意更新 URL。
@@ -184,17 +200,17 @@ go build -trimpath -buildvcs=false -ldflags '-H=windowsgui -s -w' -o build/cpa-q
 
 #### 发布到 GitHub
 
-脚本只构建，不创建标签、上传文件或修改线上版本。确认工作区干净、测试和构建成功，且远端 `v0.1.5` 已指向本次构建的提交后，维护者可用下列命令创建发布草稿。
+脚本只构建，不创建标签、上传文件或修改线上版本。确认工作区干净、测试和构建成功，且远端 `v0.1.6` 已指向本次构建的提交后，维护者可用下列命令创建发布草稿。
 
 ```powershell
-gh release create v0.1.5 .\build\cpa-quota-client-windows-amd64.zip .\build\SHA256SUMS.txt --verify-tag --draft --generate-notes
+gh release create v0.1.6 .\build\cpa-quota-client-windows-amd64.zip .\build\SHA256SUMS.txt --verify-tag --draft --generate-notes
 ```
 
-保持 ZIP 名称和根目录的 `cpa-quota-client.exe` 不变，勿套文件夹或重新压缩。`SHA256SUMS.txt` 是与 ZIP 并列的人工核验文件。在草稿确认标签和资产摘要后，运行 `gh release edit v0.1.5 --draft=false --latest --verify-tag` 发布。再核对 [GitHub 最新版元数据](https://api.github.com/repos/Kingderman/cpa-quota-client/releases/latest) 中 `tag_name` 和该 ZIP 的 `assets[].digest`：必须是 `sha256:` 加上与本地校验文件一致的 64 位十六进制摘要。缺失时客户端拒绝安装，不会改用文本校验文件。只提交源码、发布草稿或预发行版都不会触发更新。
+保持 ZIP 名称和根目录的 `cpa-quota-client.exe` 不变，勿套文件夹或重新压缩。`SHA256SUMS.txt` 是与 ZIP 并列的人工核验文件。在草稿确认标签和资产摘要后，运行 `gh release edit v0.1.6 --draft=false --latest --verify-tag` 发布。再核对 [GitHub 最新版元数据](https://api.github.com/repos/Kingderman/cpa-quota-client/releases/latest) 中 `tag_name` 和该 ZIP 的 `assets[].digest`。摘要须为 `sha256:` 加上与本地校验文件一致的 64 位十六进制摘要。缺失时客户端拒绝安装，不会改用文本校验文件。只提交源码、发布草稿或预发行版都不会触发更新。
 
 #### 发布到 Gitee
 
-1. 同步同一个提交和正式标签（例如 `v0.1.5`）到公开 Gitee 仓库 `thomas-zhong/cpa-quota-client`。仅导入 Git 仓库不会复制 GitHub Releases 附件。
+1. 同步同一个提交和正式标签（例如 `v0.1.6`）到公开 Gitee 仓库 `thomas-zhong/cpa-quota-client`。仅导入 Git 仓库不会复制 GitHub Releases 附件。
 2. 在「发行版」中基于该标签新建正式版，上传**同一次构建**的 `cpa-quota-client-windows-amd64.zip` 和 `SHA256SUMS.txt`。不要二次打包、更名或把它们只放在源码分支里。
 3. 匿名访问 `https://gitee.com/api/v5/repos/thomas-zhong/cpa-quota-client/releases/latest`，核对 `tag_name`、`prerelease: false` 和两个同标签的附件地址。通过附件地址重新下载，确认两站 ZIP 的 SHA-256 完全相同。若 Gitee 尚未开放匿名访问、只同步了源码、下载要求登录或文件不匹配，该来源无法完成更新。
 
@@ -226,6 +242,28 @@ try {
 `GET /v0/resource/plugins/cpa-usage-manager/quota`
 
 使用当前用户的有效插件 `Authorization: Bearer cum-…`，同时发送 `Accept: application/json` 与 `Cache-Control: no-store`。不带查询参数或旧版金额请求头，不访问管理接口，不随重定向转发 Key。切换显示选项不会查询服务器。
+
+### 可选的重置接口
+
+使用与额度查询相同的服务器、插件 Key 和请求头。两项请求都不带查询参数或正文。反向代理应保留以下专用头，并关闭该路径的缓存、预取和自动重试。
+
+| 请求 | 用途 |
+| --- | --- |
+| `GET /v0/resource/plugins/cpa-usage-manager/banked-resets` | 读取本 Key 的次数和状态 |
+| `GET /v0/resource/plugins/cpa-usage-manager/banked-resets/redeem` | **写操作**。仅在用户确认后，附带 `X-CPA-Reset-Action: redeem` 和 `X-CPA-Reset-Revision` 后兑换一次 |
+
+两个接口成功时均返回最新状态。下面是合成示例。
+
+```json
+{
+  "remaining": 3,
+  "revision": "60a47de31c221603d99feaa1e084bcaf",
+  "eligible": true,
+  "has_usage": true
+}
+```
+
+`remaining` 为 0 至 1,000,000 的整数，`revision` 为 32 位小写十六进制版本号。仅在 `eligible` 和 `has_usage` 都为真且次数大于 0 时允许兑换。提交时使用刚查询到的版本号。服务器对同一个版本最多接受一次成功兑换。404 表示接口不可用。遇到 409 或结果不确定时重新读取状态和额度，禁止用新版本号自动重发兑换。
 
 ### 可选的性能接口
 

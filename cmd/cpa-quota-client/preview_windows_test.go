@@ -47,7 +47,23 @@ func TestDesktopPreviews(t *testing.T) {
 		a.reading.performance = newPerformanceReading(&quotaclient.Performance{
 			OutputTokens: new(int64(1280)), GenerationMS: new(int64(12500)), TTFTMS: new(int64(680)),
 		}, nil)
+		a.banked.status = quotaclient.BankedResetStatus{
+			Remaining: 3, Revision: "60a47de31c221603d99feaa1e084bcaf", Eligible: true, HasUsage: true,
+		}
 		a.preview(t, dir, "overview")
+		a.banked.status.Remaining = 1000000
+		banked := a.newCanvas(controls[idBankedStatus].bounds)
+		if banked == nil {
+			t.Fatal("无法绘制重置次数预览")
+		}
+		titleWidth := banked.widthOf(bankedTitle, bankedTextSize, true)
+		countWidth := banked.widthOf("1000000", bankedTextSize, true)
+		banked.close()
+		if titleWidth > bankedTitleWidth || countWidth > bankedCountWidth {
+			t.Fatalf("%d DPI 的重置标题或次数会截断：%d / %d", dpi, titleWidth, countWidth)
+		}
+		a.preview(t, dir, "banked-maximum")
+		a.banked.status.Remaining = 3
 		a.float = floatWindow{hwnd: 1, shown: true} // 仅合成开关外观，不创建任何窗口。
 		a.preview(t, dir, "float-on")
 		a.float = floatWindow{}
@@ -95,6 +111,8 @@ func TestDesktopPreviews(t *testing.T) {
 		a.reading.performance = newPerformanceReading(&quotaclient.Performance{OutputTokens: new(int64(240))}, nil)
 		a.preview(t, dir, "partial")
 		a.reading = panelReading{status: "服务器拒绝了此密钥（HTTP 401），请检查密钥和服务器地址"}
+		a.banked.status = quotaclient.BankedResetStatus{}
+		a.banked.message = "请检查插件 Key"
 		a.preview(t, dir, "error")
 		a.page = prices
 		a.preview(t, dir, "waiting")
@@ -162,7 +180,7 @@ func (a *desktop) preview(t *testing.T, dir, name string) {
 		child.close()
 	}
 	img := previewImage(c)
-	for _, id := range []int{idHome, idFloat, idQuery, idSync, idStats, idSpeed, idCache, idTrend, idBreakdown, idQuota, idRemember, idPriceRow, idSessionRow, idSessionExpand, idSessionBack} {
+	for _, id := range []int{idHome, idFloat, idQuery, idSync, idStats, idSpeed, idCache, idTrend, idBreakdown, idQuota, idBankedStatus, idBankedRedeem, idRemember, idPriceRow, idSessionRow, idSessionExpand, idSessionBack} {
 		if !a.shown(id) {
 			continue
 		}

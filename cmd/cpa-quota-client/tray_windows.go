@@ -253,7 +253,7 @@ func (a *desktop) pickTrayItem(menu uintptr, x, y int32) int {
 }
 
 func (a *desktop) trayCommand(id int) {
-	if a.tray.disposed || a.tray.asking {
+	if a.tray.disposed || a.tray.asking || a.banked.confirming {
 		return
 	}
 	switch id {
@@ -319,7 +319,7 @@ func (a *desktop) requestClose() {
 	a.stopMetricMotion()
 	a.stopPriceMotion()
 	t := &a.tray
-	if t.asking || t.disposed {
+	if t.asking || t.disposed || a.banked.confirming {
 		return
 	}
 	t.asking = true

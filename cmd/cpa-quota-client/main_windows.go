@@ -76,6 +76,7 @@ type desktop struct {
 
 	request, performanceRequest queryGate
 	answers                     chan reply
+	banked                      bankedResetUI
 	reader                      *codexstats.Reader
 	sessionBoard
 	tray    trayState
@@ -102,6 +103,7 @@ func newDesktop(dpi int) *desktop {
 	return &desktop{
 		dpi: dpi, page: allPages, fonts: make(map[fontKey]uintptr),
 		provider: quotaclient.HTTPPriceProvider{}, answers: make(chan reply, 4),
+		banked:  bankedResetUI{answers: make(chan bankedResetReply, 1)},
 		updates: make(chan sessionSample, 1), done: make(chan struct{}),
 		updateSource: clientupdate.GitHub, checkRelease: clientupdate.Check,
 		settingsIO: settingsIO{
@@ -274,6 +276,9 @@ func windowProc(h uintptr, m uint32, w, l uintptr) uintptr {
 	case wmAppResult:
 		a.collect()
 		return 0
+	case wmAppBankedReset:
+		a.collectBankedReset()
+		return 0
 	case wmAppUpdate:
 		a.collectUpdate()
 		return 0
@@ -357,6 +362,7 @@ func windowProc(h uintptr, m uint32, w, l uintptr) uintptr {
 			a.syncFastMotion(time.Now())
 			// Also drain a worker result if posting the private message failed.
 			a.collectUpdate()
+			a.collectBankedReset()
 			if a.tray.wanted && !a.tray.ready {
 				a.ensureTray()
 			}
@@ -389,6 +395,7 @@ func windowProc(h uintptr, m uint32, w, l uintptr) uintptr {
 		a.stopPriceMotion()
 		a.disposeTray()
 		a.cancelRequests()
+		a.clearBankedReset()
 		close(a.done)
 		killTimer.Call(h, followTimer)
 		killTimer.Call(h, statsTimer)
@@ -423,7 +430,7 @@ func (a *desktop) command(id, code int) {
 	}
 	if a.motion != nil {
 		switch id {
-		case 1, idQuery:
+		case 1, idQuery, idBankedRedeem:
 			// 收起中的曲线区域与查询按钮重叠，不让连续点击发起网络请求。
 			return
 		case 2, idHome:
@@ -487,6 +494,8 @@ func (a *desktop) command(id, code int) {
 		a.changePage(page(id-idHome), "")
 	case idQuery, idSync:
 		a.fetch()
+	case idBankedRedeem:
+		a.redeemBankedReset()
 	case idQuotaPercent, idQuotaAmount:
 		next := id == idQuotaAmount
 		if next != a.quotaAmounts {
@@ -676,6 +685,7 @@ func (a *desktop) note(text string) {
 
 func (a *desktop) cancelRequests() {
 	a.request.invalidate()
+	a.cancelBankedResetRead()
 	if a.performanceRequest.cancel != nil {
 		a.performanceRequest.invalidate()
 		a.reading.performance = performanceReading{}
@@ -687,11 +697,13 @@ func (a *desktop) clearRemote() {
 	a.stopMetricMotion()
 	a.stopPriceMotion()
 	a.cancelRequests()
+	a.clearBankedReset()
 	a.reading = panelReading{}
 	a.catalog = catalog{}
 	setText(a.handles[idFilter], "")
 	// 隐藏页的辅助功能名称也不能留下旧密钥对应的读数。
 	setText(a.handles[idQuota], "")
+	setText(a.handles[idBankedStatus], "")
 	setText(a.handles[idPriceInfo], "")
 	for id := idPriceStar; id < idEnd; id++ {
 		setText(a.handles[id], "")
@@ -708,11 +720,17 @@ func (a *desktop) fetch() {
 		a.changePage(settings, "填写 CPA 地址和插件 Key，保存后即可手动查询。")
 		return
 	}
+	if a.page == overview && (a.banked.writePending() || a.banked.confirming) {
+		return
+	}
 	ctx, id, ok := a.request.begin()
 	if !ok {
 		return
 	}
 	if a.page == overview {
+		a.cancelBankedResetRead()
+		a.banked.status, a.banked.message = quotaclient.BankedResetStatus{}, ""
+		a.banked.notice = ""
 		a.performanceRequest.invalidate()
 		a.reading.performance = performanceReading{}
 	}
@@ -773,6 +791,7 @@ func (a *desktop) collect() {
 				a.reading = quotaResultReading(r.data, r.err)
 				if r.err == nil {
 					a.fetchPerformance()
+					a.fetchBankedReset()
 				}
 			}
 			a.refresh()

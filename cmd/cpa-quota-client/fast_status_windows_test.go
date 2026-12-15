@@ -320,8 +320,9 @@ func TestFastStatusActiveEndToEnd(t *testing.T) {
 	}
 	nextPoll := func() {
 		t.Helper()
-		f.activePollAt = time.Now().Add(-fastActivePoll)
-		a.observeFastStatus(s)
+		now := f.activePollAt.Add(fastActivePoll)
+		f.observe(s, now)
+		f.schedule(a.cfg, now)
 		awaitFast(t, a)
 	}
 	nextPoll()

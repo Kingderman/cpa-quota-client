@@ -1,4 +1,4 @@
-// Package quotaclient 是本机额度面板和 ChatGPT 插件共用的只读客户端。
+// Package quotaclient 提供本机额度面板和 ChatGPT 插件共用的 CPA 资源客户端。
 package quotaclient
 
 import (
@@ -125,6 +125,10 @@ func dialDirect(ctx context.Context, network, address string) (net.Conn, error) 
 
 // getResource 只接受客户端内置的资源路径。调用方检查各自的状态码、限制响应大小并关闭 Body。
 func getResource(ctx context.Context, serverURL, apiKey, path string) (*http.Response, error) {
+	return requestResource(ctx, serverURL, apiKey, path, "")
+}
+
+func requestResource(ctx context.Context, serverURL, apiKey, path, resetRevision string) (*http.Response, error) {
 	u, err := normalizeBase(serverURL)
 	if err != nil {
 		return nil, err
@@ -143,14 +147,22 @@ func getResource(ctx context.Context, serverURL, apiKey, path string) (*http.Res
 	req.Header.Set("Authorization", "Bearer "+apiKey)
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Cache-Control", "no-store")
+	client := requestClient
 	switch path {
 	case pricesPath:
 		req.Header.Set("X-CPA-Include-Discounts", "1")
 		req.Header.Set("X-CPA-Include-Original-Prices", "1")
 	case fastStatusPath:
 		req.Header.Set("X-CPA-Fast-Receipt", fastReceiptMode)
+	case bankedResetRedeemPath:
+		if !bankedResetRevision.MatchString(resetRevision) {
+			return nil, errBankedResetRevision
+		}
+		req.Header.Set("X-CPA-Reset-Action", "redeem")
+		req.Header.Set("X-CPA-Reset-Revision", resetRevision)
+		client = bankedResetRedeemClient
 	}
-	resp, err := requestClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, safeNetworkError(err)
 	}
@@ -160,6 +172,9 @@ func getResource(ctx context.Context, serverURL, apiKey, path string) (*http.Res
 		return nil, errors.New("服务器返回了重定向；为保护密钥已停止，请填写最终的 CPA 地址")
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
 		resp.Body.Close()
+		if path == bankedResetPath || path == bankedResetRedeemPath {
+			return nil, ErrBankedResetUnauthorized
+		}
 		return nil, fmt.Errorf("服务器拒绝了此密钥（HTTP %d），请检查密钥和服务器地址", resp.StatusCode)
 	}
 	return resp, nil

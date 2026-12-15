@@ -64,8 +64,15 @@ func (c *canvas) drawPage() {
 		if !c.fullList() {
 			c.card(rect{26, 290, 792, 232})
 			c.icon("wallet", 60, 323, body)
-			c.text(rect{81, 303, 94, 39}, "可用额度", -18, ink, left)
-			if !c.reading.updated.IsZero() && c.request.cancel == nil {
+			if c.shown(idBankedStatus) {
+				c.text(rect{81, 302, 124, 28}, "可用额度", -18, ink, left)
+				if !c.reading.updated.IsZero() && c.request.cancel == nil {
+					c.text(rect{81, 331, 124, 15}, sampleTime(c.reading.updated), 12, subtle, left)
+				}
+			} else {
+				c.text(rect{81, 303, 94, 39}, "可用额度", -18, ink, left)
+			}
+			if !c.shown(idBankedStatus) && !c.reading.updated.IsZero() && c.request.cancel == nil {
 				c.text(rect{176, 305, 297, 37}, "查询于  "+sampleTime(c.reading.updated), 13, subtle, left)
 			}
 			c.box(rect{50, 353, 744, 1}, 0, pale)
@@ -136,6 +143,10 @@ func (c *canvas) drawControl(id int, pressed, focused bool) {
 		c.text(b, controls[id].label, -13, fg, center)
 	case id == idQuota:
 		c.drawQuota()
+	case id == idBankedStatus:
+		c.drawBankedResetStatus(b)
+	case id == idBankedRedeem:
+		c.drawBankedResetButton(b, hot, pressed)
 	case id == idQuotaPercent || id == idQuotaAmount:
 		c.box(b, 0, white)
 		selected := (id == idQuotaAmount) == c.quotaAmounts
@@ -440,6 +451,8 @@ func (c *canvas) drawQuota() {
 	switch {
 	case c.request.cancel != nil:
 		c.empty(432, "正在查询额度", "连接 CPA 服务器，等待最新读数。", false)
+	case c.banked.phase == bankedRecheck:
+		c.empty(405, "正在刷新额度", "等待服务器确认当前剩余额度。", false)
 	case status == panelNoMonetary:
 		c.empty(405, panelNoMonetary, "当前 Key 没有金额上限，仍可能受 Token、请求次数或并发限制。", false)
 	case status == panelUpgrade:
