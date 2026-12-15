@@ -254,29 +254,20 @@ func (a *desktop) bankedCaption() string {
 
 func (c *canvas) drawBankedResetStatus(b rect) {
 	c.box(b, 0, white)
-	c.text(rect{b.x + 12, b.y + 2, bankedTitleWidth, 18}, "可用重置次数", bankedTextSize, body, left)
 	count := "—"
 	if c.banked.status.Revision != "" {
 		count = fmt.Sprint(c.banked.status.Remaining)
 	}
-	c.number(rect{b.x + b.w - 12 - bankedCountWidth, b.y + 3, bankedCountWidth, 17}, count, bankedTextSize, blueText, right)
 	detail := c.bankedDetail()
+	if c.banked.phase == bankedIdle && c.banked.notice == "" && c.banked.message == "" && c.enabled(idBankedRedeem) {
+		c.text(rect{b.x, b.y, b.w - 10, b.h}, "可重置 "+count+" 次", labelSize, body, right)
+		return
+	}
+	c.text(rect{b.x + 12, b.y + 1, bankedTitleWidth, 18}, "可用重置次数", bankedTextSize, body, left)
+	c.number(rect{b.x + b.w - 12 - bankedCountWidth, b.y + 1, bankedCountWidth, 18}, count, bankedTextSize, blueText, right)
+	tone := subtle
 	if strings.HasPrefix(detail, "结果待确认") {
-		c.text(rect{b.x + 12, b.y + 20, b.w - 24, 15}, detail, 11, red, left)
-	} else {
-		c.text(rect{b.x + 12, b.y + 20, b.w - 24, 15}, detail, 11, subtle, left)
+		tone = red
 	}
-}
-
-func (c *canvas) drawBankedResetButton(b rect, hot, pressed bool) {
-	c.box(b, 0, white)
-	line, fill, fg := border, backdrop, subtle
-	if c.enabled(idBankedRedeem) {
-		line, fill, fg = border, white, ink
-		if hot || pressed {
-			line, fill = blue, 0xcde7ff
-		}
-	}
-	c.frame(b.inset(1), b.h/2, line, fill)
-	c.text(b, c.label(idBankedRedeem), -13, fg, center)
+	c.text(rect{b.x + 12, b.y + 19, b.w - 24, 17}, detail, 12, tone, left)
 }

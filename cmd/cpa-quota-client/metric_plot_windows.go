@@ -7,63 +7,24 @@ import (
 	"github.com/Kingderman/cpa-quota-client/internal/codexstats"
 )
 
-func (c *canvas) metricButton(id int, b rect, hot bool) {
-	v := c.inspect
-	selected := id == v.tab || id == idRange20 && v.short || id == idRange60 && !v.short
-	bg, fg := backdrop, body
-	if id >= idRange20 {
-		bg = white
-	}
-	c.box(b, 0, bg)
-	if id == idMetricBack {
-		fill := white
-		if hot {
-			fill = pale
-		}
-		c.frame(b, controlRadius, border, fill)
-		c.shape(body, 1.8, b.x+22, b.y+12, b.x+17, b.y+17, b.x+22, b.y+22)
-		c.text(rect{b.x + 26, b.y, b.w - 31, b.h}, "返回", -14, body, center)
-		return
-	}
-	if selected {
-		bg, fg = selectedFill, blueText
-	} else if hot {
-		bg = pale
-	}
-	if id >= idRange20 {
-		if !selected {
-			bg = backdrop
-		}
-		if hot {
-			bg = pale
-		}
-		if selected {
-			bg, fg = ink, white
-		}
-		c.box(b, b.h/2, bg)
-		c.text(b, c.label(id), -13, fg, center)
-		return
-	}
-	if selected || hot {
-		c.box(b, b.h/2, bg)
-	}
-	c.text(b, c.label(id), -14, fg, center)
-}
-
 func (c *canvas) drawMetricPage() {
 	v := c.inspect
 	label := v.task.Project
 	if label == "" {
 		label = "本机 Codex"
 	}
-	width := min(147, c.widthOf(label, -15, false)+4)
-	c.text(rect{121, 84, width, 35}, label, -15, ink, left)
-	if v.task.ID != "" {
-		c.number(rect{129 + width, 84, 85, 35}, "#"+v.task.ID, 14, subtle, left)
+	marker := subtle
+	if v.status == "运行中" {
+		marker = blue
 	}
-	statusX := 225 + width
-	c.box(rect{statusX, 88, 81, 26}, 13, pale)
-	c.text(rect{statusX, 88, 81, 26}, v.status, 13, body, center)
+	c.dot(32, 34, 4, marker)
+	c.text(rect{45, 14, 221, 40}, label, -15, ink, left)
+	identity := v.task.Model
+	if v.task.ID != "" {
+		identity += "  #" + v.task.ID
+	}
+	c.text(rect{122, 83, 241, 36}, identity, labelSize, body, left)
+	c.badge(rect{374, 88, 81, 26}, v.status, pale, body)
 	if v.tab == idContextTab {
 		c.drawContextFoot()
 		return
@@ -76,8 +37,9 @@ func (c *canvas) drawMetricPage() {
 			continue
 		}
 		x := 26 + 269*i
-		card := rect{x, 134, 254, 86}
-		c.card(card)
+		if i > 0 {
+			c.box(rect{x - 8, 146, 1, 60}, 0, pale)
+		}
 		if i == 0 {
 			if speed {
 				c.icon("bolt", x+26, 157, ink)
@@ -85,12 +47,11 @@ func (c *canvas) drawMetricPage() {
 				c.icon("cache", x+26, 157, ink)
 			}
 		} else {
-			d := 1
+			icon := "peak"
 			if i == 2 {
-				d = -1
+				icon = "low"
 			}
-			c.shape(ink, 2, x+26, 157+d*6, x+26, 157-d*6)
-			c.shape(ink, 2, x+21, 157-d, x+26, 157-d*6, x+31, 157-d)
+			c.icon(icon, x+26, 157, ink)
 		}
 		c.text(rect{x + 42, 143, 185, 28}, names[i], -14, body, left)
 		c.number(rect{x + 18, 168, 180, 42}, values[i], -30, ink, left)
@@ -103,17 +64,16 @@ func (c *canvas) drawMetricPage() {
 		}
 	}
 
-	c.card(rect{26, 234, 792, 288})
+	c.box(rect{32, 228, 780, 1}, 0, pale)
 	title := "输出速度历史"
-	caption := fmt.Sprintf("本地计算  ·  %d 轮  ·  输出 Token（含推理）÷ 生成秒数", v.count())
+	caption := fmt.Sprintf("%d 轮  ·  输出 Token（含推理）÷ 生成秒数", v.count())
 	if !speed {
 		title = "缓存命中率历史"
-		caption = fmt.Sprintf("本会话共显示 %d 条样本  ·  单位 %%", v.count())
+		caption = fmt.Sprintf("%d 条样本", v.count())
 	}
-	c.text(rect{47, 242, 166, 39}, title, -17, ink, left)
-	c.text(rect{215, 245, 395, 34}, caption, 13, subtle, left)
-	c.box(rect{48, 281, 746, 1}, 0, pale)
-	c.text(rect{26, 528, 552, 32}, "按采样顺序排列  ·  悬停查看，点击锁定或解锁，← → 切换样本", 13, subtle, left)
+	c.text(rect{47, 239, 166, 39}, title, -17, ink, left)
+	c.text(rect{215, 241, 395, 34}, caption, 13, subtle, left)
+	c.text(rect{26, 528, 552, 32}, "点击锁定或解锁  ·  ← → 切换样本", 13, subtle, left)
 	c.rightCaption("shield", 544, "会话统计仅在本机处理")
 }
 
@@ -183,8 +143,7 @@ func (c *canvas) drawHistory() {
 	} else if v.cursor >= 0 {
 		state = "查看中"
 	}
-	c.box(rect{48, 290, 63, 25}, 8, selectedFill)
-	c.text(rect{48, 290, 63, 25}, state, 13, blueText, center)
+	c.badge(rect{48, 290, 63, 25}, state, selectedFill, blueText)
 	c.text(rect{124, 286, 669, 31}, v.sampleInfo(), -14, body, left)
 	p := trendPlot
 	bottom, top := v.axis()
@@ -204,7 +163,6 @@ func (c *canvas) drawHistory() {
 	}
 	if n > 1 {
 		// 逐点连线，保留峰谷，避免平滑曲线生成未经采样的极值。
-		c.shape(selectedFill, 0, append(pts, p.x+p.w, p.y+p.h, p.x, p.y+p.h)...)
 		c.shape(blue, 1.9, pts...)
 	}
 	for i := 0; i < n; i++ {
@@ -218,7 +176,7 @@ func (c *canvas) drawHistory() {
 	for yy := p.y; yy < p.y+p.h; yy += 6 {
 		c.box(rect{x, yy, 1, 3}, 0, blue)
 	}
-	c.dot(x, y, 9, 0xcce6ff)
+	c.dot(x, y, 9, hoverBorder)
 	c.dot(x, y, 7, white)
 	c.dot(x, y, 5, blue)
 	c.dot(x, y, 2, white)

@@ -136,7 +136,7 @@ func (a *desktop) paintFastSummary(dc uintptr, dirty windows.Rect) bool {
 		return false
 	}
 	defer c.close()
-	c.box(fastSummaryBounds, 0, backdrop)
+	c.box(fastSummaryBounds, 0, white)
 	names, values := a.inspect.summary()
 	c.drawFastSummary(names[0], values[0])
 	c.finishGraphics()

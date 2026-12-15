@@ -1,0 +1,43 @@
+# CPA 额度助手界面组件库
+
+![原生组件样张，150% 缩放](images/ui-kit.png)
+
+样张由客户端的 Windows 绘图代码生成。新页面复用下表中的实现，修改公共样式后重新生成样张，检查常规、悬停、按下、禁用和键盘焦点状态。
+
+## 信息层级
+
+- **小窗**占 348 × 228 个逻辑像素。左上显示当前项目，右上依次是展开、悬浮窗和更多。优先展示本轮速度，下方两行按右边缘对齐缓存命中率和总余额。
+- **概览**占 844 × 566 个逻辑像素。展开时保留同一轮会话，补充模型、采样时间和读数依据。「服务端最近请求」单独展示当前插件 Key 的数据。切换项目只改变本地读数。
+- **全部会话**把项目、短 ID、模型、趋势和缓存命中率放在同一行。点击整行查看详情，返回时保留原页。
+- **详情**保留顶部导航。速度和缓存支持查看最近 20 或 60 个样本。上下文构成只在详情中展示。
+- **额度**只显示服务器提供的字段。只有总额时，直接并列显示金额和比例。只有实际返回多个档位或周期限制时才提供分档显示。查询与重置分开，重置需要二次确认。
+
+## 共享实现
+
+| 用途 | 规则 | 源码 |
+| --- | --- | --- |
+| 颜色与尺寸 | 白底，主字 `#1A1C1F`、正文 `#5D5D5D`、辅助字 `#707070`、强调蓝 `#0169CC`。中性灰用于悬停和分隔，红色用于异常或余额告警 | [design_windows.go](../cmd/cpa-quota-client/design_windows.go) |
+| 操作与表单 | 黑底主按钮、描边次按钮、轻量图标按钮。开关表示开或关，复选框表示单独勾选的选项。键盘焦点有独立标记 | [design_windows.go](../cmd/cpa-quota-client/design_windows.go) |
+| 互斥选项 | 同组等宽，高 36 个逻辑像素。浅灰底配白色滑块，加粗标明当前选择。8 组选项共用绘图与状态读取 | [segments_windows.go](../cmd/cpa-quota-client/segments_windows.go) |
+| 图标 | 27 个矢量符号以中心定位。点击范围由外层按钮决定。展开和收起方向相反，刷新只用于重新查询或同步 | [icons_windows.go](../cmd/cpa-quota-client/icons_windows.go) |
+| 原生交互 | 每个按钮有可访问名称，常用图标提供悬停提示。主导航方向键移动焦点，按回车确认切页，避免误丢设置草稿 | [controls_windows.go](../cmd/cpa-quota-client/controls_windows.go) · [tooltip_windows.go](../cmd/cpa-quota-client/tooltip_windows.go) |
+| 缩放 | 按 96 DPI 布局，统一计算物理像素边界。边框与分隔线使用单个物理像素。数字按实际字宽适配 | [canvas_windows.go](../cmd/cpa-quota-client/canvas_windows.go) |
+| 动效 | 主窗进入详情约 260 毫秒，返回约 210 毫秒。切换方向时从当前进度继续。开关与分段滑块采用临界阻尼。默认跟随系统，也可在设置中关闭 | [metric_motion_windows.go](../cmd/cpa-quota-client/metric_motion_windows.go) · [ui_motion_windows.go](../cmd/cpa-quota-client/ui_motion_windows.go) |
+
+布局与文案参考 Apple 人机界面指南中的 [Layout](https://developer.apple.com/design/human-interface-guidelines/layout)、[Segmented controls](https://developer.apple.com/design/human-interface-guidelines/segmented-controls) 和 [Writing](https://developer.apple.com/design/human-interface-guidelines/writing)。保留 Windows 原生窗口、菜单、编辑框和键盘操作。
+
+## 重新生成
+
+在 Windows 仓库根目录运行下列 PowerShell 命令。测试使用合成会话和示例余额，覆盖 100%、125%、150%、175% 和 200% 缩放。
+
+```powershell
+$previous = $env:CPA_UI_PREVIEW_DIR
+try {
+    $env:CPA_UI_PREVIEW_DIR = Join-Path (Get-Location) 'build\ui-preview'
+    go test -count=1 -run 'TestDesignSystem|TestSegmentKeys|TestCompactLayout|TestOverviewSessionScope' ./cmd/cpa-quota-client
+} finally {
+    $env:CPA_UI_PREVIEW_DIR = $previous
+}
+```
+
+在 `build/ui-preview` 核对 `mini-144.png`、`single-120.png`、`board-120.png` 和 `ui-kit-144.png`。分别对应[小窗](images/compact.png)、[概览](images/overview.png)、[全部会话](images/multiple.png)和[组件样张](images/ui-kit.png)。修改交互时也要运行[原生窗口测试](client-quota.md#在本机验证界面)。

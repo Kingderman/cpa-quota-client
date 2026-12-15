@@ -21,11 +21,8 @@ type metricView struct {
 func (a *desktop) openMetric(tab int) {
 	opening := a.inspect == nil
 	if opening {
+		a.pinMiniTask()
 		item, _ := a.currentTask()
-		if a.mini() && len(a.sessions) > 1 {
-			a.selectedID, a.selectedAt = item.ID, item.StartedAt
-			a.sessionPage = a.selectedIndex() / a.perPage()
-		}
 		a.inspect = &metricView{task: item}
 		a.inspect.follow(a.sessions, a.recent)
 	}

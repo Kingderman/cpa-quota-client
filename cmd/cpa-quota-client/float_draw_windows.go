@@ -19,8 +19,8 @@ const (
 	hintWidth            = 316
 	hintHeight           = 188
 	floatInk       color = ink
-	floatMuted     color = 0x4f4f4f
-	floatAccent    color = blueText
+	floatMuted     color = body
+	floatAccent    color = blue
 	floatQuiet     color = subtle
 	floatTrack     color = border
 	floatDivider   color = pale
@@ -130,9 +130,7 @@ func (c *canvas) drawFloat(v floatView) {
 	size := c.fitNumber(value, -22, 35)
 	if v.fast {
 		c.dot(floatCenter, floatCenter, 19, fastPaper)
-		w := c.widthOf(value, size, true) + 2
-		c.fastField(rect{17, 16, 36, 34}, 31, .98,
-			rect{floatCenter - w/2, floatCenter + size*3/8, w, -size*3/4 + 2})
+		c.fastPulse(floatCenter, floatCenter, 19)
 	}
 	_, quarters := v.gauge()
 	if quarters[0] < 0 {
@@ -197,5 +195,5 @@ func (c *canvas) drawFloatHint(v floatView) {
 	}
 	c.box(rect{26, 144, 262, 1}, 0, floatDivider)
 	c.text(rect{24, 146, 268, 28}, note, 12, floatMuted, center)
-	c.floatGlass(16, hintInset)
+	c.floatGlass(cardRadius, hintInset)
 }

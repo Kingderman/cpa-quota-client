@@ -32,18 +32,11 @@ func isCatalogOrder(id int) bool { return id >= idOrderNewest && id <= idOrderPr
 
 var catalogOrders = [...]catalogOrder{orderNewest, orderPriceAsc, orderPriceDesc}
 
-func (a *desktop) orderSelected(id int) bool {
-	mode := a.catalogPrefs.Sort
-	if mode == "" {
-		mode = orderNewest
-	}
-	return mode == catalogOrders[id-idOrderNewest]
-}
-
 func (a *desktop) selectCatalogOrder(id int) {
-	if a.orderSelected(id) {
+	if a.segments(id).selected == id {
 		return
 	}
+	a.slideSegment(id)
 	a.catalogPrefs.Sort = catalogOrders[id-idOrderNewest]
 	a.saveCatalogView()
 	a.refresh()
@@ -69,26 +62,6 @@ func (a *desktop) toggleCatalogStar(row int) {
 	a.focus(target)
 }
 
-func (c *canvas) drawCatalogOrder(id int, b rect, hot bool) {
-	c.box(b, 0, backdrop)
-	enabled := c.enabled(id)
-	fg := c.segment(b, idOrderNewest, idOrderPriceDesc, enabled && c.orderSelected(id), enabled && hot)
-	if !enabled {
-		fg = subtle
-	}
-	if id == idOrderNewest {
-		c.text(b, controls[id].label, -13, fg, center)
-		return
-	}
-	c.text(rect{b.x + 12, b.y, 44, b.h}, "输入价", -13, fg, center)
-	x, y, d := b.x+65, b.y+b.h/2, 1
-	if id == idOrderPriceAsc {
-		d = -1
-	}
-	c.shape(fg, 1.6, x, y-6*d, x, y+6*d)
-	c.shape(fg, 1.6, x-4, y+2*d, x, y+6*d, x+4, y+2*d)
-}
-
 func (c *canvas) drawPriceStar(row int, b rect, hot bool) {
 	p, ok := c.catalog.at(row)
 	if !ok {
@@ -99,14 +72,12 @@ func (c *canvas) drawPriceStar(row int, b rect, hot bool) {
 		c.box(b.inset(2), 9, backdrop)
 	}
 	x, y := b.x+b.w/2, b.y+b.h/2
-	points := []int{x, y - 10, x + 3, y - 4, x + 10, y - 3, x + 5, y + 2, x + 6, y + 9, x, y + 6, x - 6, y + 9, x - 5, y + 2, x - 10, y - 3, x - 3, y - 4, x, y - 10}
-	fg := disabledInk
+	fg, icon := disabledInk, "star"
 	if hot {
 		fg = ink
 	}
 	if c.catalogPrefs.isFavorite(p.Model) {
-		c.shape(ink, 0, points...)
-		fg = ink
+		fg, icon = ink, "favorite"
 	}
-	c.shape(fg, 1.5, points...)
+	c.icon(icon, x, y, fg)
 }

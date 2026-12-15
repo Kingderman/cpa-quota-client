@@ -175,6 +175,9 @@ func (a *desktop) updateSessions() {
 		a.stopMetricMotion()
 	}
 	if a.hwnd != 0 && a.page == overview {
+		if a.inspect == nil {
+			a.updateControl(idSessionPick)
+		}
 		a.syncControls(idQuery, idQuota+1)
 	}
 }
@@ -232,12 +235,20 @@ func isSessionRow(id int) bool { return id >= idSessionRow && id < idSessionRow+
 func (a *desktop) controlBounds(id int) rect {
 	if a.mini() {
 		if b, ok := miniBounds[id]; ok {
+			if !a.configured() {
+				switch id {
+				case idQuery:
+					b.x, b.w = 226, 108
+				case idQuota:
+					b.w = 216
+				}
+			}
 			return b
 		}
 	}
 	b := controls[id].bounds
-	if (id == idBankedStatus || id == idBankedRedeem) && !a.shown(idQuotaAmount) {
-		b.x += 175
+	if id == idQuery && a.configured() && len(a.reading.rows) > 0 {
+		b.x, b.w = 782, 36
 	}
 	if isPriceStar(id) {
 		// 一颗星对应当前页内的整个模型，独立于各档详情按钮。

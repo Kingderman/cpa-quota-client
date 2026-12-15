@@ -163,7 +163,7 @@ func (a *desktop) ownerDraw(lp uintptr) uintptr {
 	if id < idHome || id >= idEnd || item.Hwnd != a.handles[id] {
 		return 0
 	}
-	if a.motion != nil && (a.motion.entrance.w > 0 || id >= idQuery && id <= idQuota) && a.motion.paint(item.DC, a.controlBounds(id)) {
+	if a.motion != nil && (a.motion.entrance.w > 0 || id == idSessionPick || id == idMode || id >= idQuery && id <= idQuota) && a.motion.paint(item.DC, a.controlBounds(id)) {
 		return 1
 	}
 	if c := a.newCanvas(a.controlBounds(id)); c != nil {

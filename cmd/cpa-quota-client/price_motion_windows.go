@@ -6,7 +6,7 @@ import (
 )
 
 const (
-	originalGray  color = 0x707070
+	originalGray  color = subtle
 	priceHold           = 30 * time.Millisecond
 	priceSweep          = 175 * time.Millisecond
 	priceFade           = 75 * time.Millisecond

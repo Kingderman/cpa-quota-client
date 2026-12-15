@@ -139,9 +139,6 @@ func (a *desktop) redrawMetricBody(now bool) {
 		return
 	}
 	area := windows.Rect{Right: int32(a.px(pageWidth)), Bottom: int32(a.px(pageHeight))}
-	if a.motion != nil && a.motion.entrance.w == 0 {
-		area.Top = int32(a.px(69))
-	}
 	flags := uintptr(0x0001 | 0x0080) // RDW_INVALIDATE | RDW_ALLCHILDREN
 	if now {
 		flags |= 0x0100 // RDW_UPDATENOW
@@ -247,13 +244,32 @@ func (m *metricMotion) render(p float64) bool {
 		ok, _, _ := bitBlt.Call(c.dc, 0, 0, uintptr(c.width), uintptr(c.height), src.dc, 0, 0, 0x00cc0020)
 		return ok != 0
 	}
-	// 对齐原生像素，只滑动内容区。两侧布局宽度不同，切换过程中不裁切读数。
+	// 导航固定。详情从右侧覆盖概览，底页移动四分之一的距离，让两层文字始终分开。
 	top := rect{0, 0, pageWidth, 69}
-	body := rect{0, 69, pageWidth, pageHeight - 69}
-	c.box(body, 0, backdrop)
-	shift := int(math.Round(14 * p))
-	mix := p * p * (3 - 2*p)
-	return c.metricLayer(m.home, top, 0, 0, 1) &&
-		c.metricLayer(m.home, body, -shift, 0, 1) &&
-		c.metricLayer(m.detail, body, 14-shift, 0, mix)
+	if !c.metricLayer(m.home, top, 0, 0, 1) || !c.metricLayer(m.detail, top, 0, 0, p) {
+		return false
+	}
+	y := c.px(top.h)
+	h := c.height - y
+	travel := int(math.Round(float64(c.width) * p))
+	edge := c.width - travel
+	blit := func(src *canvas, x, sx, w int) bool {
+		if w == 0 {
+			return true
+		}
+		ok, _, _ := bitBlt.Call(c.dc, uintptr(x), uintptr(y), uintptr(w), uintptr(h),
+			src.dc, uintptr(sx), uintptr(y), 0x00cc0020)
+		return ok != 0
+	}
+	if !blit(m.home, 0, travel/4, edge) || !blit(m.detail, edge, 0, travel) {
+		return false
+	}
+	if edge > 0 && travel > 0 {
+		c.fillPixels(rect{0, y, edge, h}, 0, uintptr(24*p)<<24|uintptr(ink))
+		for i, alpha := range []uintptr{4, 7, 12} {
+			w := min(edge, c.px(12>>i))
+			c.fillPixels(rect{edge - w, y, w, h}, 0, alpha<<24|uintptr(ink))
+		}
+	}
+	return true
 }

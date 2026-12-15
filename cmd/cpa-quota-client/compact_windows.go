@@ -9,15 +9,16 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-const miniWidth, miniHeight = 400, 342
+const miniWidth, miniHeight = 348, 228
 
 var miniBounds = map[int]rect{
-	idFloat: {300, 17, 36, 36},
-	idMode:  {251, 297, 131, 34},
-	idSpeed: {15, 73, 181, 117},
-	idCache: {204, 73, 181, 117},
-	idQuery: {271, 225, 109, 36},
-	idQuota: {20, 206, 247, 75},
+	idSessionPick: {8, 6, 212, 40},
+	idMode:        {222, 8, 36, controlHeight},
+	idFloat:       {260, 8, 36, controlHeight},
+	idSpeed:       {8, 48, 332, 74},
+	idCache:       {8, 142, 332, 36},
+	idQuota:       {8, 178, 288, 44},
+	idQuery:       {298, 182, 36, controlHeight},
 }
 
 func (a *desktop) mini() bool { return a.compact && a.page == overview && a.inspect == nil }
@@ -27,6 +28,16 @@ func (a *desktop) currentTask() (codexstats.Session, bool) {
 		return a.sessions[a.floatIndex()], true
 	}
 	return a.detail()
+}
+
+// 从小窗展开或查看历史，都保留眼前这一轮。只有明确选择列表时才切换范围。
+func (a *desktop) pinMiniTask() {
+	if a.mini() && a.listing() {
+		i := a.floatIndex()
+		s := a.sessions[i]
+		a.selectedID, a.selectedAt = s.ID, s.StartedAt
+		a.sessionPage = i / a.perPage()
+	}
 }
 
 func (a *desktop) toggleMode() {
@@ -81,7 +92,7 @@ func (a *desktop) resizeForView() bool {
 	return true
 }
 
-func (a *desktop) miniMenu(id int) {
+func (a *desktop) overviewMenu(id int) {
 	if a.tray.menu || a.tray.disposed {
 		return
 	}
@@ -98,19 +109,39 @@ func (a *desktop) miniMenu(id int) {
 	// 弹出菜单也会处理新采样。按会话和开始时间重新定位，避免选中刚补入同一行的另一个任务。
 	tasks := a.sessions
 	if id == idSessionPick {
-		selected, _ := a.currentTask()
-		for i, s := range tasks {
-			var flags uintptr
-			if s.ID == selected.ID && s.StartedAt.Equal(selected.StartedAt) {
-				flags = 8
+		selected, ok := a.currentTask()
+		if len(tasks) <= 1 && ok {
+			add(0, strings.TrimSpace(selected.Model+"   #"+selected.ID), 1)
+			add(0, "", 0x800)
+			if a.mini() {
+				add(idMode, "展开详情\tCtrl+M", 0)
+			} else {
+				add(idStats, "会话详情", 0)
 			}
-			add(1000+i, fmt.Sprintf("%s   ·   %s   #%s", s.Project, s.Model, s.ID), flags)
+			add(idSpeed, "速度历史", 0)
+			add(idCache, "缓存历史", 0)
+		} else {
+			for i, s := range tasks {
+				var flags uintptr
+				if s.ID == selected.ID && s.StartedAt.Equal(selected.StartedAt) {
+					flags = 8
+				}
+				add(1000+i, fmt.Sprintf("%s   ·   %s   #%s", s.Project, s.Model, s.ID), flags)
+			}
+			if a.mini() || !a.listing() {
+				add(0, "", 0x800)
+				add(idSessionBack, "全部会话", 0)
+			}
 		}
-		if len(tasks) > 0 {
+	} else {
+		if !a.reading.updated.IsZero() {
+			_, pct := a.reading.totalBalance()
+			if pct != "" {
+				add(0, "剩余额度  "+pct, 1)
+			}
+			add(0, "上次查询  "+sampleTime(a.reading.updated), 1)
 			add(0, "", 0x800)
 		}
-		add(idMode, "全部会话", 0)
-	} else {
 		add(idMode, "展开详情\tCtrl+M", 0)
 		add(idPrices, "模型价目表", 0)
 		add(idSettings, "设置", 0)
@@ -130,17 +161,22 @@ func (a *desktop) miniMenu(id int) {
 	} else {
 		cmd, _, _ = trayTrackMenu.Call(menu, flags, uintptr(x), uintptr(b.Bottom), 0, a.hwnd, 0)
 	}
-	if a.tray.disposed || !a.mini() {
+	if a.tray.disposed || !a.shown(id) {
 		return
 	}
 	switch choice := int(cmd); choice {
-	case idMode:
-		if id == idSessionPick {
-			a.selectedID = ""
+	case idSessionBack:
+		if len(a.sessions) < 2 {
+			return
 		}
-		a.toggleMode()
-	case idFloat:
-		a.command(idFloat, 0)
+		if a.mini() {
+			a.selectedID = ""
+			a.toggleMode()
+		} else {
+			a.backToSessions()
+		}
+	case idMode, idStats, idSpeed, idCache, idFloat:
+		a.command(choice, 0)
 	case trayExit:
 		a.requestClose()
 	case idSettings, idPrices:
@@ -152,6 +188,9 @@ func (a *desktop) miniMenu(id int) {
 		}
 		for j, s := range a.sessions {
 			if s.ID == tasks[i].ID && s.StartedAt.Equal(tasks[i].StartedAt) {
+				if len(a.sessions) == 1 {
+					return
+				}
 				a.selectedID, a.selectedAt = s.ID, s.StartedAt
 				a.sessionPage = j / a.perPage()
 				a.floatSelect(s)
@@ -164,44 +203,42 @@ func (a *desktop) miniMenu(id int) {
 
 func (c *canvas) miniPage() {
 	c.box(rect{0, 0, miniWidth, miniHeight}, 0, white)
-	c.box(rect{22, 289, 356, 1}, 0, pale)
-	stamp := "会话统计仅在本机处理"
-	if !c.reading.updated.IsZero() {
-		stamp = "查询于 " + sampleTime(c.reading.updated)
-	}
 	if c.hint != "" {
-		stamp = c.hint
+		c.text(rect{20, 122, 308, 20}, c.hint, captionSize, blueText, left)
+	} else {
+		c.box(rect{20, 132, 308, 1}, 0, pale)
 	}
-	c.text(rect{22, 296, 225, 36}, stamp, 12, subtle, left)
 }
 
 func (c *canvas) taskButton(b rect, hot bool) {
 	c.box(b, 0, white)
-	if hot {
-		c.box(b, 12, backdrop)
+	if hot && c.enabled(idSessionPick) {
+		c.box(b, controlRadius, backdrop)
 	}
 	s, ok := c.currentTask()
-	name, detail, dot := "Codex", c.sessionStatus, subtle
-	if ok {
-		if s.Project != "" {
-			name = s.Project
+	name, dot := "等待会话", subtle
+	if c.listing() && !c.mini() {
+		name, dot = fmt.Sprintf("全部会话 · %d", len(c.sessions)), blue
+	} else if ok {
+		name = s.Project
+		if name == "" {
+			name = "Codex"
 		}
-		detail = strings.TrimSpace(s.Model + "   #" + s.ID)
 		if len(c.sessions) > 0 {
 			dot = blue
 		} else {
-			detail = "最近完成   " + detail
+			name += " · 已完成"
 		}
-	} else if detail == "" {
-		detail = "等待本机会话"
+	} else if c.sessionStatus != "" {
+		name = c.sessionStatus
 	}
-	c.dot(27, 27, 7, selectedFill)
-	c.dot(27, 27, 4, dot)
-	w := min(213, c.widthOf(name, -18, false)+3)
-	c.text(rect{43, 12, w, 29}, name, -18, ink, left)
-	x := 53 + w
-	c.shape(body, 1.6, x, 25, x+4, 29, x+8, 25)
-	c.text(rect{43, 39, 241, 21}, detail, 12, subtle, left)
+	y := b.y + b.h/2
+	c.dot(b.x+13, y, 4, dot)
+	w := min(b.w-51, c.widthOf(name, -15, false)+3)
+	c.text(rect{b.x + 26, b.y, w, b.h}, name, -15, ink, left)
+	if c.enabled(idSessionPick) {
+		c.icon("down", b.x+38+w, y, body)
+	}
 }
 
 // 周期配额不能相加或当作总额。没有总额时只提示打开详情。
@@ -233,7 +270,7 @@ func (a *desktop) balanceText() (title, value, extra string) {
 	case a.reading.status != "":
 		return title, "", a.reading.status
 	case !a.configured():
-		return title, "", "连接 CPA 服务后即可查询余额"
+		return title, "", "未连接"
 	case len(a.reading.rows) == 0:
 		return title, "", "尚未查询"
 	case a.reading.metered():
@@ -246,30 +283,57 @@ func (a *desktop) balanceText() (title, value, extra string) {
 	if pct != "" {
 		return title, pct, ""
 	}
-	return title, "", "服务未提供总余额，展开查看详情"
+	return title, "", "请展开查看限额"
+}
+
+// 速度是持续变化的读数。其余两项固定右侧数字列，避免采样变化引起跳动。
+func (c *canvas) miniMetric(id int, b rect, hot bool) {
+	item, _ := c.currentTask()
+	m := metrics(item.Snapshot)[id-idStats]
+	c.box(b, 0, white)
+	if hot {
+		c.box(b, controlRadius, backdrop)
+	}
+	if id == idCache {
+		c.text(rect{20, b.y, 125, b.h}, m.title, labelSize, body, left)
+		c.number(rect{160, b.y, 132, b.h}, m.value+m.unit, -18, ink, right)
+		c.icon("right", 316, b.y+b.h/2, subtle)
+		return
+	}
+	c.text(rect{20, b.y + 1, 90, 24}, "输出速度", labelSize, body, left)
+	if c.fast.card {
+		c.icon("priorityBolt", 90, b.y+13, fastBlue)
+	}
+	size := c.fitNumber(m.value, -readingSize, 152-c.widthOf(m.unit, 15, true))
+	w := c.widthOf(m.value, size, true)
+	c.number(rect{18, b.y + 22, w + 5, 49}, m.value, size, ink, left)
+	c.number(rect{23 + w, b.y + 35, 45, 32}, m.unit, 15, body, left)
+	if len(item.History) > 0 {
+		c.sparkline(rect{188, b.y + 20, 132, 31}, item.History, c.fast.card)
+	}
 }
 
 func (c *canvas) miniQuota(b rect) {
 	c.box(b, 0, white)
 	label, value, extra := c.balanceText()
-	c.text(rect{22, 207, 226, 25}, label, 14, body, left)
-	if value == "" {
-		c.write(rect{22, 239, 239, 42}, extra, 13, body, left, false, true)
+	if value == "" && c.reading.status != "" {
+		c.write(rect{20, b.y + 3, b.w - 16, b.h - 4}, extra, captionSize, body, left, false, true)
 		return
 	}
-	width := 236
-	if extra != "" {
-		width -= c.widthOf(extra, -14, true) + 15
+	c.text(rect{20, b.y, 72, b.h}, label, labelSize, body, left)
+	r := rect{94, b.y, 198, b.h}
+	if value == "" {
+		if c.configured() {
+			c.text(r, extra, labelSize, body, right)
+		}
+		return
 	}
-	size := c.fitNumber(value, -32, width)
-	if size > -18 && extra != "" {
-		c.number(rect{119, 207, 143, 25}, extra, -14, blueText, left)
-		extra = ""
-		size = c.fitNumber(value, -32, 236)
-	}
-	w := c.widthOf(value, size, true)
-	c.number(rect{21, 232, w + 4, 44}, value, size, ink, left)
-	if extra != "" {
-		c.number(rect{33 + w, 239, 231 - w, 36}, extra, -14, blueText, left)
+	size := c.fitNumber(value, -18, r.w-2)
+	c.number(r, value, size, ink, right)
+	if extra != "" && c.hover == idQuery {
+		r.w -= c.widthOf(value, size, true) + 12
+		if c.widthOf(extra, labelSize, true) <= r.w {
+			c.number(r, extra, labelSize, blueText, right)
+		}
 	}
 }

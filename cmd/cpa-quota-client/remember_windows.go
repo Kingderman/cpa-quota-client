@@ -62,13 +62,10 @@ func (c *canvas) drawCloseRemember(checked, focused bool) {
 	b := rememberBounds
 	c.box(b, 0, backdrop)
 	tile := rect{b.x + 1, b.y + 7, 18, 18}
-	line, label := disabledInk, body
+	c.checkbox(tile, checked, focused)
+	label := body
 	if checked || focused {
-		line, label = blue, ink
-	}
-	c.frame(tile, 5, line, white)
-	if checked {
-		c.box(tile.inset(3), 3, green)
+		label = ink
 	}
 	c.text(rect{b.x + 27, b.y, b.w - 27, b.h}, rememberLabel, 14, label, left)
 	if focused {

@@ -208,6 +208,13 @@ func (c *canvas) drawCloseButton(index int, pressed, focused bool) {
 	} // 原生复选框使用独立绘制过程。
 	r := btn.bounds
 	c.box(r, 0, backdrop)
+	if btn.id == closeCancel {
+		c.button(r, backdrop, secondaryButton, buttonState{pressed: pressed}, btn.label, "")
+		if focused {
+			c.focusMark(r, blue)
+		}
+		return
+	}
 	line, bg := border, white
 	if focused {
 		line = blue
@@ -216,20 +223,13 @@ func (c *canvas) drawCloseButton(index int, pressed, focused bool) {
 		bg = selectedFill
 	}
 	c.frame(r, controlRadius, line, bg)
-	if btn.id == closeCancel {
-		c.text(r, btn.label, -14, body, center)
-		return
-	}
 	x, y := r.x+29, r.y+32
 	if btn.id == closeToTray {
 		c.dot(x, y, 17, selectedFill)
-		c.shape(blueText, 1.8, x, y-9, x, y+2)
-		c.shape(blueText, 1.8, x-5, y-3, x, y+2, x+5, y-3)
-		c.shape(blueText, 1.8, x-8, y+3, x-8, y+7, x+8, y+7, x+8, y+3)
+		c.icon("tray", x, y, blueText)
 	} else {
 		c.dot(x, y, 17, pale)
-		c.arc(x, y, 8, -52, 284, 2, ink)
-		c.shape(ink, 2, x, y-9, x, y)
+		c.icon("power", x, y, ink)
 	}
 	c.text(rect{r.x + 58, r.y + 6, 284, 26}, btn.label, -15, ink, left)
 	c.text(rect{r.x + 58, r.y + 31, 310, 25}, btn.detail, 13, subtle, left)

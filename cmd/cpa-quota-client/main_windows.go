@@ -53,6 +53,7 @@ type desktop struct {
 	dpi                     int
 	fonts                   map[fontKey]uintptr
 	handles                 [idEnd]uintptr
+	tips                    buttonTips
 	hover                   int
 	keyboard, loading       bool
 	page, returnPage        page
@@ -495,11 +496,12 @@ func (a *desktop) command(id, code int) {
 	}
 	switch id {
 	case idMode:
+		a.pinMiniTask()
 		a.toggleMode()
 	case idMore, idSessionPick:
-		a.miniMenu(id)
+		a.overviewMenu(id)
 	case idMotionAuto, idMotionOn, idMotionOff:
-		a.moveThumb(idMotionAuto, idMotionOff, float64(a.motionDraft)/2, float64(id-idMotionAuto)/2)
+		a.slideSegment(id)
 		a.motionDraft = id - idMotionAuto
 		a.syncControls(idMotionAuto, idMotionOff+1)
 	case idHome, idPrices, idSettings:
@@ -523,7 +525,7 @@ func (a *desktop) command(id, code int) {
 	case idQuotaPercent, idQuotaAmount:
 		next := id == idQuotaAmount
 		if next != a.quotaAmounts {
-			a.moveThumb(idQuotaPercent, idQuotaAmount, float64(boolParam(a.quotaAmounts)), float64(boolParam(next)))
+			a.slideSegment(id)
 			a.quotaAmounts = next
 			if a.saveQuotaAmounts != nil {
 				if err := a.saveQuotaAmounts(next); err != nil {
@@ -563,8 +565,10 @@ func (a *desktop) command(id, code int) {
 	case idMetricBack:
 		a.closeMetric()
 	case idContextTab, idSpeedTab, idCacheTab:
+		a.slideSegment(id)
 		a.openMetric(id)
 	case idRange20, idRange60:
+		a.slideSegment(id)
 		a.inspect.short = id == idRange20
 		a.inspect.resetCursor()
 		a.updateSessions()
@@ -605,7 +609,11 @@ func (a *desktop) changePage(next page, hint string) {
 		return
 	}
 	a.stopMetricMotion()
-	a.stopUI()
+	if a.page != allPages && !a.mini() && !(next == overview && a.compact) {
+		a.slideSegment(idHome + int(next))
+	} else {
+		a.stopUI()
+	}
 	a.cancelRequests()
 	a.loading = true
 	prev := a.page
