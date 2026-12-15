@@ -310,7 +310,7 @@ func (a *desktop) label(id int) string {
 		if item, ok := a.detail(); ok {
 			m := metrics(item.Snapshot)[id-idStats]
 			if id == idSpeed && a.fast.card {
-				m.title += "，加速已确认，"
+				m.title += "，已发送 Fast 请求，"
 			}
 			return sessionIdentity(item, len(a.sessions) == 0) + m.title + " " + m.display() + "。查看详情"
 		}
@@ -320,7 +320,7 @@ func (a *desktop) label(id int) string {
 	case isSessionRow(id):
 		if item, ok := a.sessionAt(id - idSessionRow); ok {
 			if a.fast.rows[id-idSessionRow] {
-				return sessionLabel(item, false) + "加速已确认。"
+				return sessionLabel(item, false) + "已发送 Fast 请求。"
 			}
 			return sessionLabel(item, false)
 		}

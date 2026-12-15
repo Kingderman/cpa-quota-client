@@ -50,14 +50,15 @@ func TestFastStatusEndToEnd(t *testing.T) {
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v0/resource/plugins/cpa-usage-manager/fast-status" || r.URL.RawQuery != "" ||
-			r.Method != "GET" || r.Header.Get("Authorization") != "Bearer cum-synthetic-only" {
+			r.Method != "GET" || r.Header.Get("Authorization") != "Bearer cum-synthetic-only" ||
+			r.Header.Get("X-CPA-Fast-Receipt") != "outbound-v1" {
 			t.Error("回执请求异常")
 		}
 		switch calls.Add(1) {
 		case 1:
-			fmt.Fprintf(w, `{"items":[{"response_hash":%q,"service_tier":"priority","remaining_ms":9000}]}`, first.ResponseHash)
+			fmt.Fprintf(w, `{"items":[{"response_hash":%q,"outbound_service_tier":"priority","response_service_tier":"default","remaining_ms":9000}]}`, first.ResponseHash)
 		case 2:
-			fmt.Fprintf(w, `{"items":[{"response_hash":%q,"service_tier":"priority","remaining_ms":15000},{"response_hash":%q,"service_tier":"fast","remaining_ms":12000}]}`, first.ResponseHash, second.ResponseHash)
+			fmt.Fprintf(w, `{"items":[{"response_hash":%q,"outbound_service_tier":"priority","response_service_tier":"default","remaining_ms":15000},{"response_hash":%q,"outbound_service_tier":"fast","response_service_tier":null,"remaining_ms":12000}]}`, first.ResponseHash, second.ResponseHash)
 		default:
 			t.Error("重复查询")
 		}
@@ -119,9 +120,9 @@ func TestFastStatusNoBlindPolling(t *testing.T) {
 	s := sessionSample{recent: &first}
 	f := &a.fastStatus
 	var calls atomic.Int32
-	f.fetch = func(context.Context, string, string) (map[string]time.Duration, error) {
+	f.fetch = func(context.Context, string, string) (quotaclient.FastReceipts, error) {
 		calls.Add(1)
-		return nil, quotaclient.ErrFastStatusUnavailable
+		return quotaclient.FastReceipts{}, quotaclient.ErrFastStatusUnavailable
 	}
 	key := a.cfg.APIKey
 	a.cfg.APIKey = ""
@@ -157,9 +158,9 @@ func TestFastStatusLateResultAndBoundedRetries(t *testing.T) {
 	first, second := fastSample("first", now), fastSample("second", now)
 	f := &a.fastStatus
 	var calls atomic.Int32
-	f.fetch = func(ctx context.Context, server, key string) (map[string]time.Duration, error) {
+	f.fetch = func(ctx context.Context, server, key string) (quotaclient.FastReceipts, error) {
 		calls.Add(1)
-		return map[string]time.Duration{first.ResponseHash: time.Second}, nil
+		return quotaclient.FastReceipts{Completed: map[string]time.Duration{first.ResponseHash: time.Second}}, nil
 	}
 	s := sessionSample{items: []codexstats.Session{first}}
 	a.observeFastStatus(s)
@@ -234,8 +235,8 @@ func TestFastStatusChangedConfigAndSupersededResponse(t *testing.T) {
 	now := time.Now().Add(-time.Second)
 	x := fastSample("one", now)
 	s := sessionSample{items: []codexstats.Session{x}}
-	f.fetch = func(context.Context, string, string) (map[string]time.Duration, error) {
-		return map[string]time.Duration{x.ResponseHash: time.Second}, nil
+	f.fetch = func(context.Context, string, string) (quotaclient.FastReceipts, error) {
+		return quotaclient.FastReceipts{Completed: map[string]time.Duration{x.ResponseHash: time.Second}}, nil
 	}
 	a.observeFastStatus(s)
 	out := f.results
@@ -268,5 +269,114 @@ func TestFastStatusChangedConfigAndSupersededResponse(t *testing.T) {
 	f.accept(fastResult{start: x.ResponseAt, receipts: map[string]time.Duration{x.ResponseHash: time.Second}}, next.ResponseAt)
 	if f.active(x, next.ResponseAt) || f.active(next, next.ResponseAt) {
 		t.Fatal("前一响应命中了后一响应")
+	}
+}
+
+func TestFastStatusActiveEndToEnd(t *testing.T) {
+	a := fastTestDesktop(t)
+	now := time.Now()
+	first := fastSample("first", now)
+	first.ResponseHash, first.ResponseAt = "", time.Time{}
+	first.FastTurnHash = fmt.Sprintf("%064x", 1)
+	second := first
+	second.ID, second.FastTurnHash = "second", fmt.Sprintf("%064x", 2)
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" || r.URL.RawQuery != "" || r.ContentLength != 0 ||
+			r.Header.Get("X-CPA-Fast-Receipt") != "outbound-v1" ||
+			r.Header.Get("Authorization") != "Bearer cum-synthetic-only" {
+			t.Error("请求不得上报本机会话信息")
+		}
+		w.Header().Set("X-CPA-Fast-Receipt", "outbound-v1")
+		switch calls.Add(1) {
+		case 1, 2:
+			fmt.Fprintf(w, `{"items":[],"active":[%q]}`, first.FastTurnHash)
+		case 3:
+			fmt.Fprint(w, `{"items":[]}`)
+		case 4:
+			fmt.Fprintf(w, `{"items":[],"active":[%q]}`, second.FastTurnHash)
+		case 5:
+			w.WriteHeader(http.StatusInternalServerError)
+		default:
+			t.Error("不应继续请求")
+		}
+	}))
+	defer server.Close()
+	a.cfg.ServerURL = server.URL
+	f := &a.fastStatus
+	s := sessionSample{items: []codexstats.Session{first, second}}
+	a.observeFastStatus(s)
+	if a.isFast(first, time.Now()) || a.isFast(second, time.Now()) {
+		t.Fatal("收到确认前不应显示进行动画")
+	}
+	awaitFast(t, a)
+	if !a.isFast(first, time.Now()) || a.isFast(second, time.Now()) || calls.Load() != 1 || f.wake == nil {
+		t.Fatal("首个确认只应点亮匹配的轮次，并设置到期提醒")
+	}
+	oldUntil := f.running[runningTargetOf(first)]
+	a.observeFastStatus(s)
+	if f.results != nil {
+		t.Fatal("相邻采样不得立即重复请求")
+	}
+	nextPoll := func() {
+		t.Helper()
+		f.activePollAt = time.Now().Add(-fastActivePoll)
+		a.observeFastStatus(s)
+		awaitFast(t, a)
+	}
+	nextPoll()
+	if !f.running[runningTargetOf(first)].After(oldUntil) || a.isFast(first, f.running[runningTargetOf(first)]) {
+		t.Fatal("继续生成时应从查询开始续期，到期应立即失效")
+	}
+	nextPoll()
+	if a.isFast(first, time.Now()) || a.isFast(second, time.Now()) {
+		t.Fatal("服务器移除回执后必须撤下动画")
+	}
+	nextPoll()
+	if a.isFast(first, time.Now()) || !a.isFast(second, time.Now()) {
+		t.Fatal("其他会话的快速请求应独立点亮")
+	}
+	nextPoll()
+	if a.isFast(second, time.Now()) {
+		t.Fatal("查询失败后必须撤下动画")
+	}
+	a.observeFastStatus(sessionSample{finished: &first})
+	if len(f.running) != 0 || f.results != nil || calls.Load() != 5 {
+		t.Fatal("任务结束后不得继续轮询进行中的回执")
+	}
+}
+
+func TestFastStatusActiveLifecycle(t *testing.T) {
+	now := time.Now()
+	first := codexstats.Session{ID: "same", StartedAt: now.Add(-time.Second),
+		Snapshot: codexstats.Snapshot{FastTurnHash: fmt.Sprintf("%064x", 1)}}
+	second := first
+	second.StartedAt = now.Add(time.Millisecond)
+	future := first
+	future.StartedAt = now.Add(time.Hour)
+	active := map[string]struct{}{first.FastTurnHash: {}}
+	f := fastStatus{}
+	f.observe(sessionSample{items: []codexstats.Session{first, future}}, now)
+	if len(f.running) != 1 || !f.activeDue {
+		t.Fatal("只应查询已实际开始的轮次")
+	}
+	f.accept(fastResult{start: now, active: active}, now)
+	if !f.active(first, now) {
+		t.Fatal("未确认有效轮次")
+	}
+	f.observe(sessionSample{items: []codexstats.Session{second}}, second.StartedAt)
+	f.accept(fastResult{start: now, active: active}, second.StartedAt)
+	if f.active(first, second.StartedAt) || f.active(second, second.StartedAt) || !f.activeDue {
+		t.Fatal("旧轮匹配不能移交给同一会话的新轮")
+	}
+	f.accept(fastResult{start: second.StartedAt, active: active}, second.StartedAt)
+	f.pause()
+	if f.active(second, second.StartedAt) || f.activeDue || len(f.running) != 0 {
+		t.Fatal("隐藏窗口应清除尚在生成的确认")
+	}
+	f.since = second.StartedAt
+	f.observe(sessionSample{items: []codexstats.Session{second}}, second.StartedAt)
+	if len(f.running) != 0 || f.activeDue {
+		t.Fatal("修改配置后不应接受旧轮次")
 	}
 }

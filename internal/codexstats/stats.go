@@ -30,6 +30,7 @@ type Snapshot struct {
 	// 当前请求的本地匹配信息，不能发给服务器或记入配置。新一轮随快照清空。
 	ResponseHash string    `json:"-"`
 	ResponseAt   time.Time `json:"-"`
+	FastTurnHash string    `json:"-"` // 仅进行中轮次可参与匹配。
 }
 
 // IsFinished 表示本轮已正常完成，TPS（若有）为最终值。

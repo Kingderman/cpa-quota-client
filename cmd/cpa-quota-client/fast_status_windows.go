@@ -15,14 +15,21 @@ const (
 	fastTimeout     = 2 * time.Second
 	fastRetry       = 2 * time.Second
 	fastUnsupported = 5 * time.Minute
+	// 采样由窗口已有的 3 秒定时器触发。预留计时器抖动及一次查询超时。
+	fastActivePoll    = 2800 * time.Millisecond
+	fastActiveTimeout = 6 * time.Second
 )
 
 // 仅 UI 线程拥有状态。每次请求使用独立的回传通道，取消后不再接收旧消息。
 type fastStatus struct {
-	fetch          func(context.Context, string, string) (map[string]time.Duration, error)
+	fetch          func(context.Context, string, string) (quotaclient.FastReceipts, error)
 	notify         func()
 	targets        map[fastTarget]*fastCheck
 	seen           map[string]time.Time
+	running        map[fastRunningTarget]time.Time // 值为已确认状态的截止时间。
+	activePollAt   time.Time
+	activeDue      bool
+	legacyUntil    time.Time
 	results        chan fastResult
 	stop           context.CancelFunc
 	wake           *time.Timer
@@ -42,9 +49,16 @@ type fastCheck struct {
 	pending                      bool
 }
 
+type fastRunningTarget struct {
+	hash  string
+	start time.Time
+}
+
 type fastResult struct {
 	start    time.Time
 	receipts map[string]time.Duration
+	active   map[string]struct{}
+	legacy   bool
 	err      error
 }
 
@@ -52,16 +66,26 @@ func targetOf(s codexstats.Session) fastTarget {
 	return fastTarget{s.ID, s.ResponseHash, s.StartedAt, s.ResponseAt}
 }
 
+func runningTargetOf(s codexstats.Session) fastRunningTarget {
+	return fastRunningTarget{s.FastTurnHash, s.StartedAt}
+}
+
 func (a *desktop) initFastStatus() {
 	hwnd := a.hwnd
-	a.fastStatus.fetch = quotaclient.FastStatus
+	a.fastStatus.fetch = quotaclient.FetchFastReceipts
 	a.fastStatus.notify = func() { postMessage.Call(hwnd, wmAppFastStatus, 0, 0) }
 	a.isFast = a.fastStatus.active
 }
 
 func (f *fastStatus) active(s codexstats.Session, now time.Time) bool {
+	if f.paused {
+		return false
+	}
+	if s.FastTurnHash != "" && now.Before(f.running[runningTargetOf(s)]) {
+		return true
+	}
 	c := f.targets[targetOf(s)]
-	return !f.paused && c != nil && now.Before(c.confirmed) && now.Before(c.deadline)
+	return c != nil && now.Before(c.confirmed) && now.Before(c.deadline)
 }
 
 func (f *fastStatus) cancelFastRequest() {
@@ -79,6 +103,9 @@ func (f *fastStatus) cancelFastRequest() {
 func (f *fastStatus) pause() {
 	f.cancelFastRequest()
 	f.paused = true
+	f.running = nil
+	f.activePollAt = time.Time{}
+	f.activeDue = false
 	for _, c := range f.targets {
 		c.pending = false
 	}
@@ -98,6 +125,7 @@ func (a *desktop) clearFastStatus() {
 	f.blocked = time.Time{}
 	f.seen = nil
 	f.targets = nil
+	f.legacyUntil = time.Time{}
 	f.scope = [sha256.Size]byte{}
 	// 不允许用新地址或新 Key 验证配置更改之前的历史记录。
 	f.since = time.Now()
@@ -152,6 +180,20 @@ func (a *desktop) collectFastStatus() {
 // 仅保留当前响应，任务消失、切换轮次或新消息到达后旧回执立即失效。
 func (f *fastStatus) observe(s sessionSample, now time.Time) {
 	f.paused = false
+	nextRunning := make(map[fastRunningTarget]time.Time)
+	pollReady := f.activeDue || !now.Before(f.activePollAt.Add(fastActivePoll))
+	if !now.Before(f.legacyUntil) && !now.Before(f.blocked) {
+		for _, item := range s.items {
+			ref := runningTargetOf(item)
+			if ref.hash != "" && !ref.start.IsZero() && ref.start.After(f.since) && !ref.start.After(now) {
+				confirmed, known := f.running[ref]
+				nextRunning[ref] = confirmed
+				pollReady = pollReady || !known
+			}
+		}
+	}
+	f.running = nextRunning
+	f.activeDue = len(f.running) != 0 && pollReady
 	if f.seen == nil {
 		f.seen = make(map[string]time.Time)
 	}
@@ -184,6 +226,9 @@ func (f *fastStatus) observe(s sessionSample, now time.Time) {
 		include(*s.finished)
 	}
 	f.targets = next
+	if len(f.running) != 0 && f.results != nil {
+		return
+	}
 	for _, c := range next {
 		if c.pending {
 			return
@@ -195,11 +240,16 @@ func (f *fastStatus) observe(s sessionSample, now time.Time) {
 // 单个在途请求覆盖同一批目标。新会话只入队，不抢占其他任务的补查。
 // 查询无匹配时，等待服务器的异步结算落地后最多再查询一次。
 func (f *fastStatus) schedule(cfg quotaclient.Settings, now time.Time) {
-	if f.paused || len(f.targets) == 0 || now.Before(f.blocked) {
+	if f.paused || (len(f.targets) == 0 && len(f.running) == 0) || now.Before(f.blocked) {
 		return
 	}
-	var due bool
+	due := f.results == nil && f.activeDue
 	var earliest time.Time
+	for _, until := range f.running {
+		if now.Before(until) && (earliest.IsZero() || until.Before(earliest)) {
+			earliest = until
+		}
+	}
 	for _, c := range f.targets {
 		// 关闭系统动画时也要在回执到期时撤下静态标记。
 		if now.Before(c.confirmed) && now.Before(c.deadline) {
@@ -233,6 +283,10 @@ func (f *fastStatus) schedule(cfg quotaclient.Settings, now time.Time) {
 	if !due {
 		return
 	}
+	if len(f.running) != 0 {
+		f.activePollAt = now
+		f.activeDue = false
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), fastTimeout)
 	out := make(chan fastResult, 1)
 	f.stop, f.results = cancel, out
@@ -245,7 +299,7 @@ func (f *fastStatus) schedule(cfg quotaclient.Settings, now time.Time) {
 		if ctx.Err() != nil {
 			err = ctx.Err()
 		}
-		out <- fastResult{now, receipts, err}
+		out <- fastResult{start: now, receipts: receipts.Completed, active: receipts.Active, legacy: receipts.Legacy, err: err}
 		notify()
 	}()
 }
@@ -253,6 +307,19 @@ func (f *fastStatus) schedule(cfg quotaclient.Settings, now time.Time) {
 func (f *fastStatus) accept(r fastResult, now time.Time) {
 	if errors.Is(r.err, quotaclient.ErrFastStatusUnavailable) {
 		f.blocked = now.Add(fastUnsupported)
+	}
+	if r.err == nil && r.legacy {
+		f.legacyUntil = now.Add(fastUnsupported)
+		f.running = nil
+		f.activeDue = false
+	}
+	for key := range f.running {
+		_, matched := r.active[key.hash]
+		if r.err == nil && matched && !key.start.After(r.start) {
+			f.running[key] = r.start.Add(fastActiveTimeout)
+		} else {
+			f.running[key] = time.Time{}
+		}
 	}
 	for key, c := range f.targets {
 		if !c.pending && c.confirmed.IsZero() {

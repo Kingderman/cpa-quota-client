@@ -143,9 +143,12 @@ func getResource(ctx context.Context, serverURL, apiKey, path string) (*http.Res
 	req.Header.Set("Authorization", "Bearer "+apiKey)
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Cache-Control", "no-store")
-	if path == pricesPath {
+	switch path {
+	case pricesPath:
 		req.Header.Set("X-CPA-Include-Discounts", "1")
 		req.Header.Set("X-CPA-Include-Original-Prices", "1")
+	case fastStatusPath:
+		req.Header.Set("X-CPA-Fast-Receipt", fastReceiptMode)
 	}
 	resp, err := requestClient.Do(req)
 	if err != nil {

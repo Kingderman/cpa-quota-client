@@ -45,7 +45,7 @@ func (v floatView) label() string {
 		task += fmt.Sprintf(" %d/%d", v.index+1, v.count)
 	}
 	if v.fast {
-		task += "，加速已确认"
+		task += "，已发送 Fast 请求"
 	}
 	return fmt.Sprintf("%s，%s，%s。%s %s，缓存命中率 %s，上下文占用 %s。", title, task, v.status, v.speed.title, v.speed.display(), v.cache, v.context)
 }

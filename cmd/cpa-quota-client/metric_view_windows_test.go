@@ -201,7 +201,7 @@ func TestLocalSpeedSurfaces(t *testing.T) {
 	}
 	for _, text := range []string{a.label(idSpeed), v.label()} {
 		if !strings.Contains(text, "~72.4 TPS") || !strings.Contains(text, "保持上次值") ||
-			!strings.Contains(text, "加速已确认") || strings.Contains(text, "FAST") {
+			!strings.Contains(text, "已发送 Fast 请求") || strings.Contains(text, "FAST") {
 			t.Fatalf("加速与本地保持状态没有独立显示 %q", text)
 		}
 	}

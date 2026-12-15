@@ -92,3 +92,38 @@ func TestFastStatusInvalidAndMissingID(t *testing.T) {
 		}
 	}
 }
+
+func TestFastStatusTurnHash(t *testing.T) {
+	const thread = "12345678-1234-1234-1234ABCDEF01"
+	const validThread = "12345678-1234-1234-1234-abcdef123456"
+	const turn = "87654321-ABCD-1234-1234-FEDCBA654321"
+	const head = `{"type":"session_meta","payload":{"id":%q,"source":"vscode"}}` + "\n"
+	want := fmt.Sprintf("%x", sha256.Sum256([]byte(validThread+"\n"+strings.ToLower(turn))))
+	begin := func(threadID, turnID string) *session {
+		t.Helper()
+		s := mainSession([]byte(fmt.Sprintf(head, threadID)), "rollout-test.jsonl")
+		s.observe([]byte(lifecycle(testNow, "task_started", turnID)), testNow)
+		return s
+	}
+	s := begin(strings.ToUpper(validThread), turn)
+	if s.FastTurnHash != want {
+		t.Fatal("匹配摘要应使用完整的小写会话和轮次 UUID")
+	}
+	raw, err := json.Marshal(s.Session)
+	if err != nil || strings.Contains(string(raw), want) || strings.Contains(string(raw), validThread) ||
+		strings.Contains(string(raw), turn) {
+		t.Fatal("进行中匹配摘要及原始 ID 不能序列化")
+	}
+	for _, tc := range [][2]string{{thread, turn}, {"", turn}, {validThread, "not-uuid"}, {validThread, ""}} {
+		if other := begin(tc[0], tc[1]); other.FastTurnHash != "" {
+			t.Fatal("会话和轮次都必须具有合法 UUID")
+		}
+	}
+	for _, end := range []string{"task_complete", "turn_aborted"} {
+		s = begin(validThread, turn)
+		s.observe([]byte(lifecycle(testNow, end, turn)), testNow)
+		if s.FastTurnHash != "" {
+			t.Fatal("结束或中断后不能保留进行中摘要")
+		}
+	}
+}

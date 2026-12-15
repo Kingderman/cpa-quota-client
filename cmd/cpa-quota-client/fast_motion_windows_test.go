@@ -23,12 +23,13 @@ func exerciseFastDelivery(t *testing.T, task flowTask) {
 	const responseID = "resp_fast_demo_0001"
 	hash := sha256.Sum256([]byte(responseID))
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "GET" || r.RequestURI != "/v0/resource/plugins/cpa-usage-manager/fast-status" {
+		if r.Method != "GET" || r.RequestURI != "/v0/resource/plugins/cpa-usage-manager/fast-status" ||
+			r.Header.Get("X-CPA-Fast-Receipt") != "outbound-v1" {
 			t.Error("意外请求")
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
-		fmt.Fprintf(w, `{"items":[{"response_hash":"%x","service_tier":"priority","remaining_ms":10000}]}`, hash)
+		fmt.Fprintf(w, `{"items":[{"response_hash":"%x","outbound_service_tier":"priority","response_service_tier":"default","remaining_ms":10000}]}`, hash)
 	}))
 	defer server.Close()
 	a := app
@@ -71,7 +72,7 @@ func exerciseFastDelivery(t *testing.T, task flowTask) {
 	if !a.fast.card || !a.fast.dial {
 		t.Fatal("主窗和仪表未同时响应确认")
 	}
-	checkResidentLabel(t, a.handles[idSpeed], "加速已确认", "本轮生成中", "65.5 TPS")
+	checkResidentLabel(t, a.handles[idSpeed], "已发送 Fast 请求", "本轮生成中", "65.5 TPS")
 	sendMessage.Call(a.hwnd, wmTimer, fastTimer, 0)
 	if a.fast.seconds <= 0 {
 		t.Fatal("未推进动画相位")

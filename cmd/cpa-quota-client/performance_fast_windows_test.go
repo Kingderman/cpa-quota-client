@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Kingderman/cpa-quota-client/internal/codexstats"
+	"github.com/Kingderman/cpa-quota-client/internal/quotaclient"
 )
 
 func TestPerformanceAndFastKeepLocalSpeed(t *testing.T) {
@@ -17,8 +18,8 @@ func TestPerformanceAndFastKeepLocalSpeed(t *testing.T) {
 	a.sessions = []codexstats.Session{metricFixture(now)}
 	hash := fastSample(want.ID, now).ResponseHash
 	a.sessions[0].ResponseHash, a.sessions[0].ResponseAt = hash, now
-	a.fastStatus.fetch = func(context.Context, string, string) (map[string]time.Duration, error) {
-		return map[string]time.Duration{hash: 10 * time.Second}, nil
+	a.fastStatus.fetch = func(context.Context, string, string) (quotaclient.FastReceipts, error) {
+		return quotaclient.FastReceipts{Completed: map[string]time.Duration{hash: 10 * time.Second}}, nil
 	}
 	deliver := func(p performanceReading) {
 		t.Helper()

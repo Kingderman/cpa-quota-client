@@ -50,6 +50,7 @@ type session struct {
 	awaitCount     bool // 同一请求的 token_count 可能晚于 token_usage_record。
 	lastCount      usageStamp
 	threadHash     [sha256.Size]byte
+	fastThreadID   string // 仅在本机组合轮次匹配摘要。
 }
 
 type stamp struct {
@@ -362,6 +363,9 @@ func mainSession(first []byte, name string) *session {
 	}
 	if header.Payload.ID != "" {
 		s.threadHash = sha256.Sum256([]byte(strings.ToLower(header.Payload.ID)))
+		if uuid.MatchString(header.Payload.ID) {
+			s.fastThreadID = strings.ToLower(header.Payload.ID)
+		}
 	}
 	return s
 }

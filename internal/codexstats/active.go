@@ -127,6 +127,10 @@ func (s *session) begin(e event) {
 	s.StartedAt, s.UpdatedAt, s.turn = e.Time, e.Time, e.Payload.Turn
 	s.Project = s.initialProject
 	s.Snapshot = Snapshot{Status: running, ContextWindow: e.Payload.Window}
+	if s.fastThreadID != "" && uuid.MatchString(s.turn) {
+		digest := sha256.Sum256([]byte(s.fastThreadID + "\n" + strings.ToLower(s.turn)))
+		s.FastTurnHash = hex.EncodeToString(digest[:])
+	}
 	s.awaitCount, s.lastCount = false, usageStamp{}
 	s.pending = false
 }
@@ -223,6 +227,7 @@ func (s *session) record(e event) {
 	}
 	if e.ends() {
 		s.Status = ""
+		s.FastTurnHash = ""
 		if e.success() && !e.Time.IsZero() {
 			s.Status, s.UpdatedAt = finished, e.Time
 		} else {
@@ -359,6 +364,7 @@ func (s *session) seekTurn(f *os.File, b *buffers, now time.Time, hydrate bool) 
 		}
 		if !hydrate && s.Status != running && !e.Time.IsZero() && now.Sub(e.Time) >= idleTimeout {
 			s.Status, s.UpdatedAt, s.pending = "", e.Time, e.success()
+			s.FastTurnHash = ""
 			if s.pending {
 				s.Status = finished
 			}
