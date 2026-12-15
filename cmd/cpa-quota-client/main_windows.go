@@ -25,6 +25,7 @@ const (
 	statsTimer       = 2
 	metricTimer      = 3
 	priceTimer       = 4
+	fastTimer        = 5
 	wmAppUpdate      = 0x8000 + 20
 	wmAppUpdateReady = 0x8000 + 21
 )
@@ -77,10 +78,13 @@ type desktop struct {
 	answers                     chan reply
 	reader                      *codexstats.Reader
 	sessionBoard
-	tray         trayState
-	float        floatWindow
-	inspect      *metricView
-	motion       *metricMotion
+	tray    trayState
+	float   floatWindow
+	inspect *metricView
+	motion  *metricMotion
+	fastStatus
+	fast         fastMotion
+	isFast       func(codexstats.Session, time.Time) bool
 	priceMotion  *priceMotion
 	updates      chan sessionSample
 	epoch        uint64
@@ -184,6 +188,7 @@ func main() {
 	} else {
 		app.reading.status = "无法读取已保存的设置，请重新设置。"
 	}
+	app.initFastStatus()
 	app.changePage(overview, "")
 	app.ensureTray()
 	app.setFollow(follow)
@@ -272,6 +277,9 @@ func windowProc(h uintptr, m uint32, w, l uintptr) uintptr {
 	case wmAppUpdate:
 		a.collectUpdate()
 		return 0
+	case wmAppFastStatus:
+		a.collectFastStatus()
+		return 0
 	case wmAppUpdateReady:
 		if a.updateReady != 0 && h == a.hwnd {
 			_ = windows.SetEvent(a.updateReady)
@@ -295,18 +303,27 @@ func windowProc(h uintptr, m uint32, w, l uintptr) uintptr {
 		return 0
 	case 0x0018: // WM_SHOWWINDOW
 		if w == 0 {
+			if !a.floatVisible() {
+				a.pauseFastStatus()
+			}
 			a.stopMetricMotion()
 			a.stopPriceMotion()
 		}
+		a.animateFast(time.Now(), w != 0, false)
 	case 0x001a: // WM_SETTINGCHANGE
 		if (a.motion != nil || a.priceMotion != nil) && !metricMotionEnabled() {
 			a.stopMetricMotion()
 			a.stopPriceMotion()
 		}
+		a.syncFastMotion(time.Now())
 	case wmSize:
 		a.stopMetricMotion()
 		a.stopPriceMotion()
+		a.animateFast(time.Now(), w != 1 && a.panelVisible(), false)
 		if w == 1 { // SIZE_MINIMIZED
+			if !a.floatVisible() {
+				a.pauseFastStatus()
+			}
 			a.epoch++
 		} else if h == a.hwnd {
 			a.sample()
@@ -327,11 +344,17 @@ func windowProc(h uintptr, m uint32, w, l uintptr) uintptr {
 			a.tickMetricMotion(time.Now())
 		case priceTimer:
 			a.tickPriceMotion(time.Now())
+		case fastTimer:
+			if a.fast.running {
+				a.animateFast(time.Now(), a.panelVisible(), true)
+			}
 		case followTimer:
 			if a.following && !a.tray.asking {
 				a.pollHost()
 			}
 		case statsTimer:
+			a.collectFastStatus()
+			a.syncFastMotion(time.Now())
 			// Also drain a worker result if posting the private message failed.
 			a.collectUpdate()
 			if a.tray.wanted && !a.tray.ready {
@@ -359,6 +382,8 @@ func windowProc(h uintptr, m uint32, w, l uintptr) uintptr {
 		}
 		return 0
 	case wmDestroy:
+		a.clearFastStatus()
+		a.stopFastMotion()
 		a.cancelUpdate()
 		a.stopMetricMotion()
 		a.stopPriceMotion()
@@ -553,6 +578,9 @@ func (a *desktop) changePage(next page, hint string) {
 		a.catalog.detail = 0
 	}
 	if prev == overview {
+		if !a.floatVisible() {
+			a.pauseFastStatus()
+		}
 		a.epoch++
 		a.inspect = nil
 	}
@@ -655,6 +683,7 @@ func (a *desktop) cancelRequests() {
 }
 
 func (a *desktop) clearRemote() {
+	a.clearFastStatus()
 	a.stopMetricMotion()
 	a.stopPriceMotion()
 	a.cancelRequests()

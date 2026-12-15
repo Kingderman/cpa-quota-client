@@ -140,6 +140,9 @@ func (a *desktop) paint(h uintptr) {
 	if a.motion != nil && a.motion.paint(dc, rect{0, 0, pageWidth, pageHeight}) {
 		return
 	}
+	if a.paintFastSummary(dc, ps.Paint) {
+		return
+	}
 	if c := a.newCanvas(rect{0, 0, pageWidth, pageHeight}); c != nil {
 		c.drawPage()
 		c.commit(dc)

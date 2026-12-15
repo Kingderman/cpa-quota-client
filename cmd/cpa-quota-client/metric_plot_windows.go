@@ -69,6 +69,10 @@ func (c *canvas) drawMetricPage() {
 	speed := v.tab == idSpeedTab
 	names, values := v.summary()
 	for i := range names {
+		if i == 0 && speed && c.fast.detail {
+			c.drawFastSummary(names[0], values[0])
+			continue
+		}
 		x := 26 + 269*i
 		card := rect{x, 134, 254, 86}
 		c.card(card)

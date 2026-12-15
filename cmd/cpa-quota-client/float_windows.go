@@ -44,6 +44,7 @@ func (a *desktop) floatVisible() bool { return a.float.hwnd != 0 && a.float.show
 
 func (a *desktop) floatSelect(s codexstats.Session) {
 	a.float.currentID, a.float.started = s.ID, s.StartedAt
+	a.syncFastMotion(time.Now())
 	a.refreshFloat()
 }
 
@@ -153,6 +154,7 @@ func (a *desktop) showFloat() bool {
 	visible, _, _ := isWindowVisible.Call(a.float.hwnd)
 	a.float.shown = visible != 0
 	if a.float.shown {
+		a.syncFastMotion(time.Now())
 		a.rememberFloat()
 	}
 	return a.float.shown
@@ -164,6 +166,10 @@ func (a *desktop) hideFloat() {
 	}
 	a.hideFloatHint()
 	a.float.shown = false
+	if !a.panelVisible() {
+		a.pauseFastStatus()
+	}
+	a.syncFastMotion(time.Now())
 	showWindow.Call(a.float.hwnd, swHide)
 	setText(a.float.hwnd, title)
 	a.rememberFloat()
@@ -186,6 +192,10 @@ func (a *desktop) refreshFloat() {
 
 // GDI 在不透明底色上排字，再一次性设置圆角、阴影和预乘 alpha。
 func (a *desktop) renderFloat() bool {
+	return a.drawDialFrame(true)
+}
+
+func (a *desktop) drawDialFrame(labels bool) bool {
 	c := a.newCanvas(rect{0, 0, floatWidth, floatHeight})
 	if c == nil {
 		return false
@@ -193,7 +203,11 @@ func (a *desktop) renderFloat() bool {
 	defer c.close()
 	view := a.floatReading()
 	c.drawFloat(view)
-	return c.applyLayer(a.float.hwnd, view.label())
+	var label string
+	if labels {
+		label = view.label()
+	}
+	return c.applyLayer(a.float.hwnd, label)
 }
 
 func (c *canvas) applyLayer(hwnd uintptr, label string) bool {
@@ -201,7 +215,7 @@ func (c *canvas) applyLayer(hwnd uintptr, label string) bool {
 	size := [2]int32{int32(c.width), int32(c.height)}
 	blend := [4]byte{0, 0, 255, 1} // AC_SRC_OVER，整体不透明度 255，AC_SRC_ALPHA
 	ok, _, _ := floatLayer.Call(hwnd, 0, 0, uintptr(unsafe.Pointer(&size)), c.dc, uintptr(unsafe.Pointer(&src)), 0, uintptr(unsafe.Pointer(&blend)), 2)
-	if ok != 0 {
+	if ok != 0 && label != "" {
 		setText(hwnd, label)
 	}
 	return ok != 0

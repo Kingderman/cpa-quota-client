@@ -47,6 +47,9 @@ type session struct {
 	endOffset      int64 // 本轮正常收尾行起点，用于判断其是否已落在详情尾窗之前。
 	skip           bool
 	pending        bool // 历史已完成会话先只取终点，选中最近完成后再读指标。
+	awaitCount     bool // 同一请求的 token_count 可能晚于 token_usage_record。
+	lastCount      usageStamp
+	threadHash     [sha256.Size]byte
 }
 
 type stamp struct {
@@ -358,11 +361,15 @@ func mainSession(first []byte, name string) *session {
 		bytes.Contains(header.Payload.Source, []byte(`"subagent"`)) {
 		return nil
 	}
-	return &session{
+	s := &session{
 		Session:        Session{ID: shortID(header.Payload.ID, name)},
 		initialProject: displayProject(header.Payload.CWD),
 		offset:         int64(len(first)),
 	}
+	if header.Payload.ID != "" {
+		s.threadHash = sha256.Sum256([]byte(header.Payload.ID))
+	}
+	return s
 }
 
 func (s *session) consume(f *os.File, buf *bufio.Reader, size int64, now time.Time) error {

@@ -138,8 +138,14 @@ func (c *canvas) drawSessionRow(row int, b rect, hot bool) {
 
 	c.bar(rect{433, y - 3, 64, 6}, m[0].percent, blue)
 	c.number(rect{500, b.y, 61, b.h}, m[0].value+m[0].unit, -15, ink, right)
-	c.sparkline(rect{583, y - 7, 40, 14}, s.History)
-	c.number(rect{628, b.y, 52, b.h}, m[1].value, -15, ink, right)
+	tone := ink
+	if c.fast.rows[row] {
+		c.box(rect{577, y - 12, 112, 24}, 8, fastPaper)
+		c.fastField(rect{579, y - 11, 61, 22}, 16, .85, rect{})
+		tone = fastInk
+	}
+	c.sparkline(rect{583, y - 7, 40, 14}, s.History, c.fast.rows[row])
+	c.number(rect{628, b.y, 52, b.h}, m[1].value, -15, tone, right)
 	c.arc(710, y, 7, 0, 360, 2.6, pale)
 	c.arc(710, y, 7, -90, m[2].percent*3.6, 2.6, ink)
 	c.number(rect{720, b.y, 61, b.h}, m[2].value+m[2].unit, -15, ink, right)
