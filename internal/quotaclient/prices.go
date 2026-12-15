@@ -50,7 +50,7 @@ func FormatPrice(micro int64) string {
 	return s[:len(s)-4] + strings.TrimRight(s[len(s)-4:], "0")
 }
 
-// PriceProvider 在用户手动同步时提供当前 Key 的价目表。
+// PriceProvider 提供当前 Key 的价目表。
 type PriceProvider interface {
 	Fetch(ctx context.Context, serverURL, apiKey string) ([]Price, error)
 }

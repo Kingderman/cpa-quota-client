@@ -1,4 +1,4 @@
-// Package clientupdate checks public releases only on explicit user request.
+// Package clientupdate checks and verifies public releases.
 // It has no dependencies on the quota service or the local account settings.
 package clientupdate
 

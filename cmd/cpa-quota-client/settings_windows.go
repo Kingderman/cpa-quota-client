@@ -83,6 +83,7 @@ func (a *desktop) selectUpdateSource(id int) {
 	if a.settingsIO.saveUpdateSource == nil || a.settingsIO.saveUpdateSource(string(next)) != nil {
 		a.update.text = "无法保存更新源，未切换。"
 	} else {
+		a.cancelStartupUpdate()
 		a.updateSource = next
 		a.update.text = ""
 	}
@@ -103,7 +104,7 @@ func (a *desktop) stepUpdateSource(id int, key uintptr) bool {
 
 // 版本和检查结果使用独立的原生读数，不占用未保存的设置或连接错误提示。
 func (a *desktop) updateCaption() (version, status string) {
-	version, status = "当前版本 v"+currentBuildVersion, "有新版时自动下载、校验并重启。"
+	version, status = "当前版本 v"+currentBuildVersion, "启动时检查新版并提醒。也可手动检查更新。"
 	if currentBuildVersion == "" || currentBuildVersion == "dev" {
 		version, status = "开发版", "开发版不支持在线更新。"
 	}

@@ -301,7 +301,7 @@ func (a *desktop) label(id int) string {
 		}
 		return ""
 	case id == idQuota:
-		if a.request.cancel != nil {
+		if a.quotaLoading() {
 			return "正在查询额度"
 		}
 		if a.banked.phase == bankedRecheck {

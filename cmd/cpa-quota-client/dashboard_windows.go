@@ -66,13 +66,13 @@ func (c *canvas) drawPage() {
 			c.icon("wallet", 60, 323, body)
 			if c.shown(idBankedStatus) {
 				c.text(rect{81, 302, 124, 28}, "可用额度", -18, ink, left)
-				if !c.reading.updated.IsZero() && c.request.cancel == nil {
+				if !c.reading.updated.IsZero() && !c.quotaLoading() {
 					c.text(rect{81, 331, 124, 15}, sampleTime(c.reading.updated), 12, subtle, left)
 				}
 			} else {
 				c.text(rect{81, 303, 94, 39}, "可用额度", -18, ink, left)
 			}
-			if !c.shown(idBankedStatus) && !c.reading.updated.IsZero() && c.request.cancel == nil {
+			if !c.shown(idBankedStatus) && !c.reading.updated.IsZero() && !c.quotaLoading() {
 				c.text(rect{176, 305, 297, 37}, "查询于  "+sampleTime(c.reading.updated), 13, subtle, left)
 			}
 			c.box(rect{50, 353, 744, 1}, 0, pale)
@@ -445,11 +445,11 @@ func (c *canvas) sparkline(b rect, samples []float64, fast bool) {
 func (c *canvas) drawQuota() {
 	c.box(controls[idQuota].bounds, 0, white)
 	rows, status := c.reading.displayed(c.quotaAmounts)
-	if c.request.cancel == nil {
+	if !c.quotaLoading() {
 		c.drawPerformance(c.reading.performance)
 	}
 	switch {
-	case c.request.cancel != nil:
+	case c.quotaLoading():
 		c.empty(432, "正在查询额度", "连接 CPA 服务器，等待最新读数。", false)
 	case c.banked.phase == bankedRecheck:
 		c.empty(405, "正在刷新额度", "等待服务器确认当前剩余额度。", false)
