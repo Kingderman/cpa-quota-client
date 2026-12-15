@@ -17,7 +17,7 @@ Windows x64 原生桌面客户端。查看本机 Codex 各会话的上下文占�
    勾选「记住 Key」后，下次启动助手时会自动查询一次额度和一次价目表。从最小化、托盘或悬浮窗恢复，或再次双击已在运行的程序，都不会重新查询。
 
 4. 在「可用额度」选择「百分比」或「金额」。新版使用同次响应的金额上限和余额在本地计算百分比；连接旧服务端时仍可显示它实际提供的数据。
-5. 在「可用额度」查看 **Banked Reset** 剩余次数。需要恢复额度时，点击「重置额度」并再次确认。成功后消耗 1 次，刷新当前 Key 的各周期和总额度。[查看使用条件](docs/client-quota.md#banked-reset)
+5. 在「可用额度」查看 **Banked Reset** 剩余次数。需要恢复额度时，点击「重置额度」，核对本次消耗和重置后的剩余次数，再点击「确认重置」。成功后消耗 1 次，刷新当前 Key 的各周期和总额度。[查看使用条件](docs/client-quota.md#banked-reset)
 6. 在额度卡底部查看当前 Key 最近一次成功请求的 TPS、输出 Token 数、生成耗时和首字延迟。点击「查询额度」刷新。[了解计算方法与缺失值](docs/client-quota.md#最近一次请求的性能)
 7. 点击「打开悬浮窗」或右键点击托盘图标。拖动仪表外圈可调整位置，客户端会记住开关和位置。悬浮窗和上方会话卡继续显示本机 Codex 数据。
 
@@ -72,18 +72,19 @@ Windows x64 原生桌面客户端。查看本机 Codex 各会话的上下文占�
 
 ![价格详情：服务端原价和现价](docs/images/tier-details.png)
 ![设置](docs/images/settings-tray.png)
+![重置额度确认窗](docs/images/banked-reset.png)
 ![退出选项](docs/images/close-remember.png)
 
 </details>
 
 ## 从源码构建
 
-在 Windows x64 上使用 Go 1.26+ 和 PowerShell 5.1+。构建正式版需要将 MinGW 的 `windres.exe` 加入 PATH。下面以本地测试版 v0.1.6.1 为例。
+在 Windows x64 上使用 Go 1.26+ 和 PowerShell 5.1+。构建正式版需要将 MinGW 的 `windres.exe` 加入 PATH。下面以本地测试版 v0.1.6.2 为例。
 
 ```powershell
 go mod download
 go test ./...
-.\scripts\build-client.ps1 -Version '0.1.6.1'
+.\scripts\build-client.ps1 -Version '0.1.6.2'
 ```
 
 脚本生成 `build/cpa-quota-client-windows-amd64.zip` 和 `build/SHA256SUMS.txt`，不自动发布。省略 `-Version` 时只识别当前提交上的正式版本标签；无标签则生成不支持更新的开发版。详见[构建与发布](docs/client-quota.md#从源码构建)及[本机验证指南](docs/client-quota.md#在本机验证界面)。

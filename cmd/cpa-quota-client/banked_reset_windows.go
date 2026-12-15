@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"unsafe"
 
 	"github.com/Kingderman/cpa-quota-client/internal/quotaclient"
 )
@@ -100,11 +99,7 @@ func (a *desktop) confirmBankedReset() bool {
 	if a.banked.confirm != nil {
 		return a.banked.confirm()
 	}
-	const message = "将消耗 1 次重置，恢复本 Key 所有已设限的周期和总额度。\n\n历史账单保留，在途请求完成后仍计入额度。\n\n确认继续吗？"
-	const yesNoWarningDefaultNo = 0x0004 | 0x0030 | 0x0100
-	id, _, _ := messageBox.Call(a.hwnd, uintptr(unsafe.Pointer(wide(message))),
-		uintptr(unsafe.Pointer(wide("确认重置额度"))), yesNoWarningDefaultNo)
-	return id == 6 // IDYES
+	return a.bankedResetDialog(a.banked.status.Remaining)
 }
 
 func (a *desktop) redeemBankedReset() {
