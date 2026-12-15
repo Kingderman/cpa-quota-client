@@ -11,6 +11,8 @@ import (
 	"runtime"
 	"testing"
 	"time"
+
+	"github.com/Kingderman/cpa-quota-client/internal/quotaclient"
 )
 
 // 仅用于预览导出。用固定调色板保留白色文字底、抗锯齿灰阶及蓝青紫光轨，
@@ -60,6 +62,13 @@ func (g *fastGIF) save(t *testing.T, dir, name string) {
 	}
 }
 
+// 此 Key 的最近请求为 102.4 TPS，与本机预览会话的 72.4 TPS 刻意区分。
+func fastPreviewPerformance() performanceReading {
+	return newPerformanceReading(&quotaclient.Performance{
+		OutputTokens: new(int64(1280)), GenerationMS: new(int64(12500)), TTFTMS: new(int64(680)),
+	}, nil)
+}
+
 // CPA_FAST_PREVIEW_DIR 仅使用合成会话，按真实控件绘图路径生成三档静帧和
 // 4 秒 / 30 fps 的无损帧序列、GIF，绝不访问配置、网络或用户窗口。
 func TestFastPreviews(t *testing.T) {
@@ -80,6 +89,7 @@ func TestFastPreviews(t *testing.T) {
 	defer stopGraphics.Call(token)
 	for _, dpi := range []int{96, 120, 144} {
 		a := metricPreviewDesktop(dpi)
+		a.reading.performance = fastPreviewPerformance()
 		now := time.Date(2026, 12, 13, 16, 20, 32, 0, time.Local)
 		confirmFastTask(a, a.sessions[0], now.Add(15*time.Second))
 		a.fast = fastMotion{fastTargets: a.fastSurfaces(now, true, true), running: true, seconds: .35}
