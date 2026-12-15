@@ -45,7 +45,8 @@ func exerciseFastDelivery(t *testing.T, task flowTask) {
 	}()
 	// 前面的跟随模式退出已清除了旧 Key，只有之后的新响应才能验收。
 	ts := time.Now().UTC()
-	task.append(t, ts, "token_usage_record", fmt.Sprintf(`{"turn_id":%q,"response_id":%q,"usage":{"output_tokens":131}}`, task.turn, responseID))
+	task.modelTime(t, "Reasoning", ts.Add(-time.Millisecond), 2*time.Second)
+	task.append(t, ts, "token_usage_record", fmt.Sprintf(`{"turn_id":%q,"response_id":%q,"usage":{"input_tokens":201,"output_tokens":131,"total_tokens":332},"turn_token_usage":{"output_tokens":262},"thread_token_usage":{"output_tokens":371}}`, task.turn, responseID))
 	a.changePage(overview, "")
 	residentDrain(t)
 	if len(a.fastStatus.targets) != 1 {
@@ -70,7 +71,7 @@ func exerciseFastDelivery(t *testing.T, task flowTask) {
 	if !a.fast.card || !a.fast.dial {
 		t.Fatal("主窗和仪表未同时响应确认")
 	}
-	checkResidentLabel(t, a.handles[idSpeed], "加速已确认", "65.5 TPS")
+	checkResidentLabel(t, a.handles[idSpeed], "加速已确认", "本轮生成中", "65.5 TPS")
 	sendMessage.Call(a.hwnd, wmTimer, fastTimer, 0)
 	if a.fast.seconds <= 0 {
 		t.Fatal("未推进动画相位")

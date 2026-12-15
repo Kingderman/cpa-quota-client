@@ -29,14 +29,14 @@ func floatFixtures() []codexstats.Session {
 			TPS: 36.6, Input: 616330, Cached: 616064, ContextUsed: 616496, ContextWindow: 828400,
 			HasTPS: true, HasContext: true, HasCache: true}},
 		{Project: "超长项目名称演示文本-12345", ID: "88888888", StartedAt: now.Add(2 * time.Minute), Snapshot: codexstats.Snapshot{
-			TPS: 3000, Input: 12345, Cached: 12345, ContextUsed: 828400, ContextWindow: 828400,
+			TPS: codexstats.MaxTPS, Input: 12345, Cached: 12345, ContextUsed: 828400, ContextWindow: 828400,
 			HasTPS: true, HasContext: true, HasCache: true}},
 	}
 }
 
 func TestFloatTaskSelection(t *testing.T) {
 	a := newDesktop(96)
-	if v := a.floatReading(); v.speed != "—" || v.cache != "—" || v.context != "—" || v.status != "等待会话" {
+	if v := a.floatReading(); v.speed.value != "—" || v.cache != "—" || v.context != "—" || v.status != "等待会话" {
 		t.Fatalf("无任务时显示了旧指标：%+v", v)
 	}
 	tasks := floatFixtures()
@@ -46,7 +46,7 @@ func TestFloatTaskSelection(t *testing.T) {
 	}
 	a.nextFloatSession()
 	v := a.floatReading()
-	if v.index != 1 || v.speed != "36.6" || v.cache != ">99.9%" || v.context != "74.4%" || a.selectedID != "" {
+	if v.index != 1 || v.speed.value != "36.6" || v.cache != ">99.9%" || v.context != "74.4%" || a.selectedID != "" {
 		t.Fatal(v)
 	}
 	a.sessions = tasks[1:]
@@ -54,7 +54,7 @@ func TestFloatTaskSelection(t *testing.T) {
 		t.Fatal("别的任务退出不能切换选中的任务")
 	}
 	a.floatSelect(tasks[2])
-	if s := a.floatReading(); s.speed != "3000" || s.cache != "100.0%" || s.context != "100.0%" {
+	if s := a.floatReading(); s.speed.value != "100000" || s.cache != "100.0%" || s.context != "100.0%" {
 		t.Fatal(s)
 	}
 	a.nextFloatSession()
@@ -71,7 +71,7 @@ func TestFloatTaskSelection(t *testing.T) {
 		t.Fatal(s)
 	}
 	a.recent = nil
-	if s := a.floatReading(); s.id != "" || s.speed != "—" {
+	if s := a.floatReading(); s.id != "" || s.speed.value != "—" {
 		t.Fatal("最近完成失效后应清除读数")
 	}
 }
@@ -107,17 +107,18 @@ func TestFloatCenterTPS(t *testing.T) {
 		want  string
 	}{
 		{0.1, "0"}, {7.49, "7"}, {36.5, "37"}, {99.49, "99"}, {108.5, "109"}, {999.9, "1000"}, {3000, "3000"},
-		{0, "—"}, {-1, "—"}, {3001, "—"}, {math.NaN(), "—"}, {math.Inf(1), "—"},
+		{3001, "3001"}, {100000, "100000"}, {0, "—"}, {-1, "—"}, {100001, "—"}, {math.NaN(), "—"}, {math.Inf(1), "—"},
 	} {
-		v := floatView{snapshot: codexstats.Snapshot{HasTPS: true, TPS: tc.value}, speed: tpsText(tc.value)}
+		v := floatView{snapshot: codexstats.Snapshot{HasTPS: true, TPS: tc.value}}
 		if got := v.centerTPS(); got != tc.want {
 			t.Fatalf("原始值 %v 的圆心应为 %s，实际为 %s", tc.value, tc.want, got)
 		}
 	}
 	a := newDesktop(96)
 	task := floatFixtures()[0]
+	task.Status = "最近完成"
 	a.recent = &task
-	if v := a.floatReading(); v.centerTPS() != "72" || v.speed != "72.4" || !strings.Contains(v.label(), "72.4 TPS") || v.status != "最近完成" {
+	if v := a.floatReading(); v.centerTPS() != "72" || v.speed.value != "72.4" || !strings.Contains(v.label(), "72.4 TPS") || !strings.Contains(v.label(), "本轮最终值") {
 		t.Fatal("已结束任务的圆心应取整，提示与辅助名称仍需保留单位和小数")
 	}
 	task.HasTPS = false
@@ -272,14 +273,15 @@ func TestFloatPreviews(t *testing.T) {
 		a.floatSelect(tasks[1])
 		saveFloatPNG(t, dir, "float-multi", dpi, a.floatImage(t, a.floatReading(), false))
 		a.sessions = make([]codexstats.Session, 12)
+		tasks[2].TPSHeld = true
 		a.sessions[9] = tasks[2]
 		a.floatSelect(tasks[2])
 		v = a.floatReading()
 		saveFloatPNG(t, dir, "float-extreme", dpi, a.floatImage(t, v, false))
 		saveFloatPNG(t, dir, "float-hint-long", dpi, a.floatImage(t, v, true))
-		v.snapshot.TPS, v.speed = 999.9, "999.9"
+		v.snapshot.TPS = 999.9
 		saveFloatPNG(t, dir, "float-wide", dpi, a.floatImage(t, v, false))
-		v.snapshot.TPS, v.speed = 7.49, "7.5"
+		v.snapshot.TPS = 7.49
 		saveFloatPNG(t, dir, "float-single", dpi, a.floatImage(t, v, false))
 		a.sessions = nil
 		a.recent = &tasks[0]

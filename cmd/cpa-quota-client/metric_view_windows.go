@@ -213,10 +213,16 @@ func (v *metricView) sampleInfo() string {
 		return ""
 	}
 	p := v.point(i)
-	value := tpsText(p.value) + " TPS"
-	if v.tab == idCacheTab {
-		value = ratioText(p.value) + "%    命中 " + tokens(p.cached) + " / " + tokens(p.input)
+	if v.tab == idSpeedTab {
+		label := fmt.Sprintf("第 %d / %d 轮    ", i+1, v.count())
+		// 新轮测量尚未就绪时，趋势末点仍可能属于之前的轮次。
+		if i == v.count()-1 && v.task.HasTPS && p.at.Equal(v.task.SpeedAt) && v.status != "上次记录" {
+			m := speedMetric(v.task.Snapshot)
+			return label + m.caption + "    " + m.value + m.unit
+		}
+		return label + "历史读数    " + sampleTime(p.at) + "    " + tpsText(p.value) + " TPS"
 	}
+	value := ratioText(p.value) + "%    命中 " + tokens(p.cached) + " / " + tokens(p.input)
 	return fmt.Sprintf("第 %d / %d 次    %s    %s", i+1, v.count(), sampleTime(p.at), value)
 }
 

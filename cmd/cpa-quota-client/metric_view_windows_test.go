@@ -41,6 +41,14 @@ func (a *desktop) previewMetrics(t *testing.T, dir string, now time.Time) {
 	a.preview(t, dir, "cache")
 	a.command(idMetricBack, 0)
 
+	upper := item
+	upper.TPS, upper.TPSHeld = codexstats.MaxTPS, true
+	upper.SpeedHistory = []codexstats.SpeedSample{{At: upper.SpeedAt, TPS: upper.TPS}}
+	a.setSessions([]codexstats.Session{upper}, "运行中", nil)
+	a.command(idSpeed, 0)
+	a.preview(t, dir, "speed-limit")
+	a.command(idMetricBack, 0)
+
 	exact := item
 	exact.ContextUsed, exact.ContextWindow, exact.Cached, exact.Input = 616496, 828400, 616064, 616330
 	exact.CacheHistory = append([]codexstats.CacheSample(nil), item.CacheHistory...)
@@ -149,6 +157,15 @@ func TestTrendSamplesAndPin(t *testing.T) {
 }
 
 func TestHistoryScaleAndPointMapping(t *testing.T) {
+	for _, value := range []float64{0.001, 3001, 99877.22, 99999.99, codexstats.MaxTPS} {
+		v := metricView{tab: idSpeedTab, task: codexstats.Session{SpeedHistory: []codexstats.SpeedSample{{TPS: value}}}}
+		low, high := v.axis()
+		_, values := v.summary()
+		if low < 0 || high > codexstats.MaxTPS || low >= high || low > value || high < value ||
+			values != [3]string{tpsText(value), tpsText(value), tpsText(value)} {
+			t.Fatalf("本地速度 %v 超出纵轴或统计值，纵轴 [%v,%v]，摘要 %v", value, low, high, values)
+		}
+	}
 	for _, ratio := range []int64{0, 50000, 99985, 100000} {
 		v := metricView{tab: idCacheTab, task: codexstats.Session{CacheHistory: []codexstats.CacheSample{{Cached: ratio, Input: 100000}}}}
 		minV, maxV := v.axis()
@@ -170,6 +187,42 @@ func TestHistoryScaleAndPointMapping(t *testing.T) {
 	}
 }
 
+func TestLocalSpeedSurfaces(t *testing.T) {
+	a := newDesktop(96)
+	a.page = overview
+	now := time.Now()
+	task := metricFixture(now)
+	task.TPSHeld = true
+	a.setSessions([]codexstats.Session{task}, "运行中", nil)
+	a.fast.card, a.fast.dial = true, true
+	v := a.floatReading()
+	if v.centerTPS() != "72" {
+		t.Fatal("悬浮窗圆心只能显示整数")
+	}
+	for _, text := range []string{a.label(idSpeed), v.label()} {
+		if !strings.Contains(text, "~72.4 TPS") || !strings.Contains(text, "保持上次值") ||
+			!strings.Contains(text, "加速已确认") || strings.Contains(text, "FAST") {
+			t.Fatalf("加速与本地保持状态没有独立显示 %q", text)
+		}
+	}
+
+	// 新一轮仍有可供回看的旧历史，不能将上一轮末值显示为本轮速度。
+	task.StartedAt = now
+	task.Snapshot = codexstats.Snapshot{Status: "运行中"}
+	a.setSessions([]codexstats.Session{task}, "运行中", nil)
+	if text := a.label(idSpeed); !strings.Contains(text, "—，等待本轮计时和用量") || strings.Contains(text, "72.4") || a.floatReading().centerTPS() != "—" {
+		t.Fatalf("未收到本轮有效记录时不应显示历史速度 %q", text)
+	}
+	a.openMetric(idSpeedTab)
+	if text := a.inspect.sampleInfo(); !strings.Contains(text, "历史读数") || !strings.Contains(text, "72.4 TPS") {
+		t.Fatalf("前轮结果只能作为历史读数 %q", text)
+	}
+	task.Status = "最近完成"
+	if m := speedMetric(task.Snapshot); m.value != "—" || !strings.Contains(m.caption, "不足") {
+		t.Fatalf("缺少可信计时的已完成轮次不能借用历史速度 %+v", m)
+	}
+}
+
 func exerciseMetricWindow(t *testing.T, click func(int)) {
 	t.Helper()
 	// 通过原生按钮触发点击并接收 BN_CLICKED，测试主窗口始终隐藏。
@@ -181,8 +234,8 @@ func exerciseMetricWindow(t *testing.T, click func(int)) {
 	}
 	click(idSpeedTab)
 	text := func() string { return readText(app.handles[idTrend], 1024) }
-	if !strings.Contains(text(), "平均速度 87.8 TPS") || !strings.Contains(text(), "峰值速度 109.0 TPS") || !strings.Contains(text(), "谷值速度 66.5 TPS") {
-		t.Fatalf("速度摘要未显示当前任务两条历史，实际为 %q", text())
+	if !strings.Contains(text(), "平均速度 93.6 TPS") || !strings.Contains(text(), "峰值速度 109.0 TPS") || !strings.Contains(text(), "谷值速度 78.2 TPS") || !strings.Contains(text(), "本轮生成中") {
+		t.Fatalf("速度摘要应含上一轮终值与当前轮的一条实时读数，实际为 %q", text())
 	}
 	if readText(app.handles[idBreakdown], 1024) != "" {
 		t.Fatal("隐藏的分类控件仍然含有读数")
@@ -192,7 +245,7 @@ func exerciseMetricWindow(t *testing.T, click func(int)) {
 		app.intercept(winMsg{Window: app.handles[idTrend], Message: m, LParam: uintptr(x)})
 	}
 	pointer(0, wmMouseMove)
-	if !strings.Contains(text(), "第 1 / 2 次") {
+	if !strings.Contains(text(), "第 1 / 2 轮") || !strings.Contains(text(), "历史读数") || !strings.Contains(text(), "109.0 TPS") {
 		t.Fatal("悬停没有显示首个样本")
 	}
 	pointer(0, wmLButtonDown)
@@ -233,7 +286,7 @@ func exerciseMetricWindow(t *testing.T, click func(int)) {
 	}
 	click(idMetricBack)
 	button(idSpeed)
-	if !app.shown(idTrend) || !strings.Contains(text(), "109.0 TPS") {
+	if !app.shown(idTrend) || !strings.Contains(text(), "78.2 TPS") {
 		t.Fatal("直接点击速度按钮未显示历史曲线")
 	}
 	app.intercept(winMsg{Window: app.handles[idTrend], Message: wmKeyDown, WParam: 27})

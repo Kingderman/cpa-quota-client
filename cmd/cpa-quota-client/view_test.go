@@ -79,7 +79,8 @@ func TestStatsFormatting(t *testing.T) {
 	if tokens(128401) != "128,401" || tokens(1084123) != "1,084,123" || tokens(0) != "0" {
 		t.Error("Token 分组错误")
 	}
-	if tpsText(3001) != "—" || tpsText(math.NaN()) != "—" || tpsText(0.001) != "<0.1" || tpsText(72.43) != "72.4" {
+	if tpsText(3001) != "3001" || tpsText(100000) != "100000" || tpsText(100001) != "—" ||
+		tpsText(math.NaN()) != "—" || tpsText(0.001) != "<0.1" || tpsText(72.43) != "72.4" {
 		t.Error("TPS 失真")
 	}
 	if barPercent("0%") != 0 || barPercent("3e1%") != 30 || barPercent("101%") != 100 || barPercent("NaN") != 0 {

@@ -12,7 +12,7 @@ import (
 // 只给运行中、最近完成及详情页选定的会话载入详情。读取失败时不影响已有摘要，
 // 下次轮询可重新载入，不将别的会话或旧文件的详情关联到当前任务。
 func (s *session) detailCopy(root *os.Root, name string, b *buffers, now time.Time) Session {
-	result := s.copy()
+	result := s.Session
 	if s.details == nil || s.details.size != s.info.Size() {
 		if err := s.loadDetails(root, name, b, now); err != nil {
 			s.details = nil
@@ -21,13 +21,10 @@ func (s *session) detailCopy(root *os.Root, name string, b *buffers, now time.Ti
 		}
 	}
 	h := s.details
-	result.SpeedHistory = slices.Clone(h.speeds)
+	h.applySpeed(&result, s.turn)
 	result.CacheHistory = slices.Clone(h.cache)
 	result.Breakdown = h.split.breakdown(result.ContextUsed, result.UsageAt)
 	// 极长的收尾输出可能把整轮移出详情尾窗，仍保留已核实的最后样本。
-	if len(result.SpeedHistory) == 0 && s.HasTPS {
-		result.SpeedHistory = []SpeedSample{{At: s.SpeedAt, TPS: s.TPS}}
-	}
 	if len(result.CacheHistory) == 0 && s.HasCache && !s.UsageAt.IsZero() {
 		result.CacheHistory = []CacheSample{{At: s.UsageAt, Input: s.Input, Cached: s.Cached}}
 	}
@@ -60,18 +57,18 @@ func (s *session) loadDetails(root *os.Root, name string, b *buffers, now time.T
 	}
 
 	h := s.details
-	if h == nil || size-h.offset > detailTail {
+	if h == nil {
 		truncated := size > detailTail
-		h = &historyTracker{}
+		h = &historyTracker{threadHash: s.threadHash}
 		h.split.reset(truncated)
 		if truncated {
-			// 尾窗可能从任务中间开始。遇到首个完整起始事件前，只接受能
-			// 归入已知末轮的样本，避免把更早任务收尾后的事件误认成请求。
-			h.started, h.turn = s.StartedAt, s.turn
-			h.active = s.Status == running || s.endOffset >= size-detailTail
-			// 超长会话只额外补读开头的元信息，不把旧对话或指标混进尾窗。
+			// 模型时间必须从真实开始事件起完整重放。若本轮超出详情尾窗，
+			// 额外流式扫描本轮及其前一段累计基线，窗口外不估算上下文。
+			h.splitFrom = size - detailTail
+			h.offset = max(0, min(h.splitFrom, s.turnOffset-maxTail)-1)
+			h.skip = h.offset > 0
 			var head detailCursor
-			prefix := min(int64(1<<20), size-detailTail)
+			prefix := min(int64(1<<20), h.splitFrom)
 			if err := head.read(f, b, prefix, func(line []byte) {
 				if bytes.Contains(line, []byte(`"session_meta"`)) || bytes.Contains(line, []byte(`"world_state"`)) {
 					h.split.observe(line)
@@ -79,15 +76,36 @@ func (s *session) loadDetails(root *os.Root, name string, b *buffers, now time.T
 			}, nil); err != nil {
 				return err
 			}
-			h.offset, h.skip = size-detailTail-1, true
 		}
 	}
-	if err := h.read(f, b, size, func(line []byte) { h.observe(line, now) }, func(prefix []byte) { h.split.skipped(prefix) }); err != nil {
+	if err := h.read(f, b, size, func(line []byte) { h.observe(line, now) }, h.skipped); err != nil {
 		return err
 	}
 	h.size = size
 	s.details = h
 	return nil
+}
+
+func (h *historyTracker) skipped(prefix []byte) {
+	if h.offset >= h.splitFrom {
+		h.split.skipped(prefix)
+	}
+	if !h.active {
+		return
+	}
+	// 超长工具返回仍然结束当前响应，不应连带丢失已经测到的模型时间。
+	// 若被跳过的记录本身可能贡献计数或时间，不能把部分测量当成整轮。
+	switch {
+	case bytes.Contains(prefix, []byte(`"function_call_output"`)), bytes.Contains(prefix, []byte(`"custom_tool_call_output"`)):
+		h.tps.anchor = 0
+	case bytes.Contains(prefix, []byte(`"item_completed"`)) && (bytes.Contains(prefix, []byte(`"CommandExecution"`)) ||
+		bytes.Contains(prefix, []byte(`"FileChange"`)) || bytes.Contains(prefix, []byte(`"McpToolCall"`))):
+		h.tps.activity = true
+	case bytes.Contains(prefix, []byte(`"item_completed"`)), bytes.Contains(prefix, []byte(`"token_count"`)),
+		bytes.Contains(prefix, []byte(`"token_usage_record"`)), bytes.Contains(prefix, []byte(`"function_call"`)),
+		bytes.Contains(prefix, []byte(`"custom_tool_call"`)), bytes.Contains(prefix, []byte(`"local_shell_call"`)):
+		h.tps.incomplete = true
+	}
 }
 
 type detailCursor struct {
@@ -144,7 +162,8 @@ func (c *detailCursor) read(f *os.File, b *buffers, end int64, visit, skipped fu
 }
 
 func longDetail(prefix []byte) bool {
-	return terminalPrefix(prefix) || bytes.Contains(prefix, []byte(`"AgentMessage"`)) ||
+	return terminalPrefix(prefix) || bytes.Contains(prefix, []byte(`"item_completed"`)) ||
+		bytes.Contains(prefix, []byte(`"token_count"`)) || bytes.Contains(prefix, []byte(`"token_usage_record"`)) ||
 		bytes.Contains(prefix, []byte(`"response_item"`)) || bytes.Contains(prefix, []byte(`"compacted"`)) ||
 		bytes.Contains(prefix, []byte(`"world_state"`))
 }

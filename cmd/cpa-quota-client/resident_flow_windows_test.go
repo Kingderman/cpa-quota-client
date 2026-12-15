@@ -201,7 +201,7 @@ func TestResidentFlow(t *testing.T) {
 	}
 	if isolated {
 		sendMessage.Call(f, 0x00a0, floatCaption, 0) // WM_NCMOUSEMOVE
-		checkResidentLabel(t, app.float.hint, "#00000001", "65.5 TPS", "62.5%", "30.0%")
+		checkResidentLabel(t, app.float.hint, "#00000001", "65.5 TPS", "62.5%", "33.1%")
 	}
 	sendMessage.Call(h, wmTimer, statsTimer, 0)
 	app.trayCommand(trayToggleFloat)
@@ -349,7 +349,7 @@ func checkResidentLabel(t *testing.T, hwnd uintptr, terms ...string) {
 	label := readText(hwnd, 512)
 	for _, term := range terms {
 		if !strings.Contains(label, term) {
-			t.Fatalf("悬浮窗缺少该会话的读数 %q：%s", term, label)
+			t.Fatalf("原生控件缺少该会话的读数 %q：%s", term, label)
 		}
 	}
 }
@@ -394,16 +394,16 @@ func exerciseResidentGauge(t *testing.T, isolated bool) {
 		if shown, _, _ := isWindowVisible.Call(app.float.hint); shown == 0 {
 			t.Fatal("悬停在中心时未显示信息窗")
 		}
-		checkResidentLabel(t, app.float.hint, "#00000001", "65.5 TPS", "62.5%", "30.0%")
+		checkResidentLabel(t, app.float.hint, "#00000001", "65.5 TPS", "62.5%", "33.1%")
 	}
 	sendMessage.Call(h, wmLButtonDown, 1, center)
 	sendMessage.Call(h, 0x0202, 0, center) // WM_LBUTTONUP
 	if app.float.currentID != "00000002" {
 		t.Fatal("点击 TPS 未切换到第二个会话")
 	}
-	checkResidentLabel(t, h, "#00000002", "66.5 TPS", "63.5%", "31.0%")
+	checkResidentLabel(t, h, "#00000002", "66.5 TPS", "63.5%", "33.3%")
 	if isolated {
-		checkResidentLabel(t, app.float.hint, "#00000002", "66.5 TPS", "63.5%", "31.0%")
+		checkResidentLabel(t, app.float.hint, "#00000002", "66.5 TPS", "63.5%", "33.3%")
 		sendMessage.Call(h, wmMouseLeave, 0, 0)
 		if shown, _, _ := isWindowVisible.Call(app.float.hint); app.float.hintShown || shown != 0 {
 			t.Fatal("离开中心后信息窗口仍可见")

@@ -110,11 +110,13 @@ func fastBlend(dst, src, a uint32) uint32 {
 func (c *canvas) drawFastSummary(name, value string) {
 	b := fastSummaryBounds
 	c.frame(b, cardRadius, 0xb5d7ff, fastPaper)
-	c.fastField(rect{b.x + 136, b.y + 7, 109, 72}, 32, 1.08, rect{})
+	unitX := b.x + 24 + c.widthOf(value, -30, true)
+	start := max(b.x+136, unitX+c.widthOf("TPS", -16, true)+5)
+	c.fastField(rect{start, b.y + 7, b.x + 245 - start, 72}, 32, 1.08, rect{})
 	c.icon("priorityBolt", b.x+26, 157, fastBlue)
 	c.text(rect{b.x + 42, 143, 185, 28}, name, -14, ink, left)
 	c.number(rect{b.x + 18, 168, 180, 42}, value, -30, ink, left)
 	if value != "—" {
-		c.number(rect{b.x + 24 + c.widthOf(value, -30, true), 174, 58, 36}, "TPS", -16, body, left)
+		c.number(rect{unitX, 174, 58, 36}, "TPS", -16, body, left)
 	}
 }

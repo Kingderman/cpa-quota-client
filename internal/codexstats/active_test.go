@@ -13,7 +13,7 @@ func TestNewTurnClearsSamplesAndIgnoresLateEvents(t *testing.T) {
 	const first = `{"type":"session_meta","payload":{"id":"12345678-1234-1234-1234-1234ABCDEF01","cwd":"C:\\folder\\Project 1","source":"vscode"}}` + "\n"
 	const ctx = `{"type":"turn_context","payload":{"model":"gpt-5.4","cwd":"D:\\changed\\项目二","turn_id":"a"}}` + "\n"
 	file := put(t, r, "2026/12/13/rollout-one.jsonl", first+lifecycle(testNow, "task_started", "a")+
-		ctx+message(testNow, 37, 1000)+token(testNow, 300, 200, 100, 60), testNow)
+		ctx+measured(testNow, 37, 1000)+token(testNow, 300, 200, 100, 60), testNow)
 	a := onlyTask(t, r, testNow)
 	if a.ID != "abcdef01" || a.Project != "项目二" || a.TPS != 37 || a.Cached != 60 || a.Model != "gpt-5.4" {
 		t.Fatalf("未按当前任务读取：%+v", a)
@@ -30,7 +30,7 @@ func TestNewTurnClearsSamplesAndIgnoresLateEvents(t *testing.T) {
 	if cold := onlyTask(t, New(), bAt); cold.StartedAt != b.StartedAt || cold.HasTPS || cold.Project != b.Project {
 		t.Fatalf("冷启动和增量读取不一致：%+v", cold)
 	}
-	appendData(t, file, lifecycle(bAt, "turn_aborted", "b")+message(bAt, 42, 1000)+token(bAt, 800, 400, 380, 340))
+	appendData(t, file, lifecycle(bAt, "turn_aborted", "b")+measured(bAt, 42, 1000)+token(bAt, 800, 400, 380, 340))
 	if rows, status := r.readActive(bAt); len(rows) != 0 || status != idle {
 		t.Fatalf("终局后尾随的普通事件不应复活任务：%+v", rows)
 	}
@@ -68,7 +68,7 @@ func TestLastFinishedEligibilityAndExpiry(t *testing.T) {
 	r := fakeHome(t)
 	at := testNow.Add(-time.Hour)
 	complete := func(t0 time.Time, speed int64) string {
-		return mainHeader + lifecycle(t0.Add(-time.Minute), "task_started", "a") + message(t0, speed, 1000) +
+		return mainHeader + lifecycle(t0.Add(-time.Minute), "task_started", "a") + measured(t0, speed, 1000) +
 			lifecycle(t0, "task_complete", "a")
 	}
 	// 更早完成的文件 mtime 更新，未完整的孤儿事件、错误与中断均不能顶替正常完成任务。
@@ -101,14 +101,14 @@ func TestShortTaskWithinPollAndPartialFinish(t *testing.T) {
 	r.readActive(testNow)
 	end := lifecycle(testNow, "task_complete", "a")
 	appendData(t, file, lifecycle(testNow.Add(-time.Second), "task_started", "a")+
-		message(testNow, 52, 1000)+end[:len(end)-1])
+		measured(testNow, 52, 1000)+end[:len(end)-1])
 	onlyTask(t, r, testNow)
 	appendData(t, file, "\n")
 	r.readActive(testNow)
 	if s, ok := r.LastFinished(); !ok || s.TPS != 52 {
 		t.Fatalf("半行补齐后应完成：%+v", s)
 	}
-	appendData(t, file, lifecycle(testNow, "task_started", "b")+message(testNow, 81, 1000)+
+	appendData(t, file, lifecycle(testNow, "task_started", "b")+measured(testNow, 81, 1000)+
 		lifecycle(testNow, "task_complete", "b"))
 	if tasks, _ := r.readActive(testNow); len(tasks) != 0 {
 		t.Fatal("短任务明明已完成")
@@ -120,7 +120,7 @@ func TestShortTaskWithinPollAndPartialFinish(t *testing.T) {
 
 func TestLargeLogColdAndIncremental(t *testing.T) {
 	r := fakeHome(t)
-	file := put(t, r, "2026/12/13/rollout-a.jsonl", currentHeader+message(testNow, 40, 1000), testNow)
+	file := put(t, r, "2026/12/13/rollout-a.jsonl", currentHeader+measured(testNow, 40, 1000), testNow)
 	onlyTask(t, r, testNow)
 	large := strings.Repeat("x", maxTail+100) + "\n"
 	const model = `{"type":"turn_context","payload":{"model":"gpt-5.4","cwd":"D:\\work\\New","turn_id":"t"}}` + "\n"
@@ -132,7 +132,7 @@ func TestLargeLogColdAndIncremental(t *testing.T) {
 			t.Fatalf("长任务的模型和任务边界应与尾部指标匹配：%+v", s)
 		}
 	}
-	appendData(t, file, message(testNow, 63, 1000)+lifecycle(testNow, "task_complete", "t")+large)
+	appendData(t, file, measured(testNow, 63, 1000)+lifecycle(testNow, "task_complete", "t")+large)
 	for _, reader := range []*Reader{r, New()} {
 		if rows, _ := reader.readActive(testNow); len(rows) != 0 {
 			t.Fatal("长尾部不能遮住终止事件")
@@ -157,7 +157,7 @@ func TestReverseBlockBoundary(t *testing.T) {
 func TestOversizedCompletion(t *testing.T) {
 	r := fakeHome(t)
 	terminal := fmt.Sprintf(`{"timestamp":%q,"type":"event_msg","payload":{"type":"task_complete","turn_id":"one","last_agent_message":"%s"}}`, testNow.Format(time.RFC3339Nano), strings.Repeat("x", maxLine+1))
-	file := put(t, r, "2026/12/13/rollout-a.jsonl", currentHeader+message(testNow, 48, 1000)+terminal, testNow)
+	file := put(t, r, "2026/12/13/rollout-a.jsonl", currentHeader+measured(testNow, 48, 1000)+terminal, testNow)
 	onlyTask(t, r, testNow)
 	appendData(t, file, "\n")
 	for _, reader := range []*Reader{r, New()} {
@@ -173,7 +173,7 @@ func TestOversizedCompletion(t *testing.T) {
 func TestOversizedCompletionBeforeLargeToolOutput(t *testing.T) {
 	r := fakeHome(t)
 	const context = `{"type":"turn_context","payload":{"model":"gpt-5.4","turn_id":"one"}}` + "\n"
-	file := put(t, r, "2026/12/13/rollout-a.jsonl", currentHeader+context+token(testNow, 200, 50, 45, 25)+message(testNow, 48, 1000), testNow)
+	file := put(t, r, "2026/12/13/rollout-a.jsonl", currentHeader+context+token(testNow, 200, 50, 45, 25)+measured(testNow, 48, 1000), testNow)
 	onlyTask(t, r, testNow)
 	terminal := fmt.Sprintf(`{"timestamp":%q,"type":"event_msg","payload":{"type":"task_complete","turn_id":"one","last_agent_message":"%s"}}`, testNow.Format(time.RFC3339Nano), strings.Repeat("x", 300<<10))
 	tool := fmt.Sprintf(`{"timestamp":%q,"type":"response_item","payload":{"type":"function_call_output","output":"%s"}}`, testNow.Format(time.RFC3339Nano), strings.Repeat("a", 5<<20))
@@ -196,7 +196,7 @@ func TestLongVisibleMessageAndAbort(t *testing.T) {
 	if onlyTask(t, r, testNow).HasTPS {
 		t.Fatal("部分消息不能产生速度")
 	}
-	appendData(t, file, "\n")
+	appendData(t, file, "\n"+official(testNow, 1200))
 	for _, reader := range []*Reader{r, New()} {
 		if s := onlyTask(t, reader, testNow); s.TPS != 60 || len(s.History) != 1 {
 			t.Fatal("超长可见回复的计时应有效")

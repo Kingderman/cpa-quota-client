@@ -67,8 +67,13 @@ func TestDesktopPreviews(t *testing.T) {
 		a.backToSessions()
 		a.pageBy(1)
 		a.preview(t, dir, "last")
-		a.setSessions(nil, "暂无运行中的任务", &list[0])
+		completed := list[0]
+		completed.Status, completed.SpeedAt = "最近完成", completed.UpdatedAt
+		a.setSessions(nil, "暂无运行中的任务", &completed)
 		a.preview(t, dir, "finished")
+		completed.HasTPS, completed.History = false, nil
+		a.setSessions(nil, "暂无运行中的任务", &completed)
+		a.preview(t, dir, "no-timing")
 		a.setSessions(list[:1], "运行中", nil)
 		a.reading.rows = a.reading.rows[:2]
 		a.preview(t, dir, "two")
@@ -76,8 +81,8 @@ func TestDesktopPreviews(t *testing.T) {
 		a.preview(t, dir, "one")
 		a.reading.rows = []quotaclient.Row{{Label: "累计花费", Value: "$9223372036854.775807"}}
 		extreme := list[0]
-		extreme.TPS = 3000
-		extreme.History = []float64{2500, 3000}
+		extreme.TPS, extreme.TPSHeld = codexstats.MaxTPS, true
+		extreme.History = []float64{2500, codexstats.MaxTPS}
 		extreme.ContextWindow = extreme.ContextUsed
 		extreme.Input = extreme.Cached
 		a.setSessions([]codexstats.Session{extreme}, "运行中", nil)

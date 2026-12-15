@@ -145,7 +145,7 @@ func (c *canvas) drawSessionRow(row int, b rect, hot bool) {
 		tone = fastInk
 	}
 	c.sparkline(rect{583, y - 7, 40, 14}, s.History, c.fast.rows[row])
-	c.number(rect{628, b.y, 52, b.h}, m[1].value, -15, tone, right)
+	c.number(rect{628, b.y, 57, b.h}, m[1].value, c.fitNumber(m[1].value, -15, 55), tone, right)
 	c.arc(710, y, 7, 0, 360, 2.6, pale)
 	c.arc(710, y, 7, -90, m[2].percent*3.6, 2.6, ink)
 	c.number(rect{720, b.y, 61, b.h}, m[2].value+m[2].unit, -15, ink, right)

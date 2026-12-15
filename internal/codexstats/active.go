@@ -78,6 +78,19 @@ func (e event) starts() bool {
 	return e.Type == "event_msg" && (e.Payload.Type == "task_started" || e.Payload.Type == "turn_started")
 }
 
+// 旧格式没有 thread_id。只要出现显式归属，就不能将其他线程的数据算进主会话。
+func (e *event) forThread(hash [sha256.Size]byte) bool {
+	if hash == ([sha256.Size]byte{}) {
+		return true
+	}
+	for _, id := range [...]string{e.ThreadID, e.Payload.ThreadID} {
+		if id != "" && sha256.Sum256([]byte(strings.ToLower(id))) != hash {
+			return false
+		}
+	}
+	return true
+}
+
 func (e event) ends() bool {
 	if e.Type == "event_msg" {
 		switch e.Payload.Type {
@@ -102,7 +115,7 @@ func (e *event) decode(line []byte, now time.Time) bool {
 			e.Time = time.Unix(e.Payload.Started, 0)
 		case e.ends() && e.Payload.Completed > 0:
 			e.Time = time.Unix(e.Payload.Completed, 0)
-		case e.Payload.End > 0:
+		case e.Type == "event_msg" && e.Payload.End > 0:
 			e.Time = time.UnixMilli(e.Payload.End)
 		}
 	}
@@ -110,6 +123,7 @@ func (e *event) decode(line []byte, now time.Time) bool {
 }
 
 func (s *session) begin(e event) {
+	s.turnOffset = s.offset
 	s.StartedAt, s.UpdatedAt, s.turn = e.Time, e.Time, e.Payload.Turn
 	s.Project = s.initialProject
 	s.Snapshot = Snapshot{Status: running, ContextWindow: e.Payload.Window}
@@ -120,7 +134,7 @@ func (s *session) begin(e event) {
 func (s *session) observe(line []byte, now time.Time) {
 	var e event
 	if e.decode(line, now) {
-		s.record(e, now)
+		s.record(e)
 	} else if bytes.Contains(line, []byte(`"token_usage_record"`)) {
 		s.clearResponse()
 	}
@@ -138,10 +152,6 @@ func (s *session) observeResponse(e event) {
 		return
 	}
 	if e.Type == "token_usage_record" {
-		if p.ThreadID != "" && s.threadHash != ([sha256.Size]byte{}) && sha256.Sum256([]byte(p.ThreadID)) != s.threadHash {
-			s.clearResponse()
-			return
-		}
 		if e.Time.Before(s.ResponseAt) && !e.Time.IsZero() {
 			return
 		}
@@ -166,7 +176,7 @@ func (s *session) observeResponse(e event) {
 		s.clearResponse()
 	case "item_started", "item_completed":
 		// 常见顺序为新消息先到、用量稍后到。绝不能让旧回执为新消息着色。
-		if p.Item.Type == "AgentMessage" || p.Item.Type == "Reasoning" {
+		if isModelOutput(p.Item.Type) {
 			s.clearResponse()
 		}
 	case "token_count":
@@ -193,7 +203,13 @@ func terminalPrefix(line []byte) bool {
 			bytes.Contains(line, []byte(`"shutdown_complete"`)))
 }
 
-func (s *session) record(e event, now time.Time) {
+func (s *session) record(e event) {
+	if !e.forThread(s.threadHash) {
+		if e.Type == "token_usage_record" {
+			s.clearResponse()
+		}
+		return
+	}
 	if e.starts() && !e.Time.IsZero() {
 		s.begin(e)
 		return
@@ -206,7 +222,6 @@ func (s *session) record(e event, now time.Time) {
 		s.Status = ""
 		if e.success() && !e.Time.IsZero() {
 			s.Status, s.UpdatedAt = finished, e.Time
-			s.endOffset = s.offset
 		} else {
 			s.clearResponse()
 		}
@@ -224,7 +239,7 @@ func (s *session) record(e event, now time.Time) {
 			return
 		}
 		s.observeResponse(e)
-		s.apply(e, now)
+		s.apply(e)
 	}
 }
 
@@ -291,7 +306,7 @@ search:
 				continue
 			}
 			var e event
-			if !e.decode(line, now) {
+			if !e.decode(line, now) || !e.forThread(s.threadHash) {
 				continue
 			}
 			if e.Type == "turn_context" && model == "" {
@@ -302,6 +317,7 @@ search:
 			}
 			if e.starts() && !e.Time.IsZero() {
 				s.begin(e)
+				s.turnOffset = pos
 				if turn == "" || s.turn == "" || turn == s.turn {
 					s.Model = model
 					if project != "" {

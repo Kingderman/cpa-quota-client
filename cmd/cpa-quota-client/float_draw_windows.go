@@ -27,12 +27,13 @@ const (
 )
 
 type floatView struct {
-	fast                  bool
-	snapshot              codexstats.Snapshot
-	completed             string
-	project, id, status   string
-	index, count          int
-	speed, cache, context string
+	fast                bool
+	snapshot            codexstats.Snapshot
+	completed           string
+	project, id, status string
+	index, count        int
+	speed               metric
+	cache, context      string
 }
 
 func (v floatView) label() string {
@@ -46,7 +47,7 @@ func (v floatView) label() string {
 	if v.fast {
 		task += "，加速已确认"
 	}
-	return fmt.Sprintf("%s，%s，%s。输出速度 %s TPS，缓存命中率 %s，上下文占用 %s。", title, task, v.status, v.speed, v.cache, v.context)
+	return fmt.Sprintf("%s，%s，%s。%s %s，缓存命中率 %s，上下文占用 %s。", title, task, v.status, v.speed.title, v.speed.display(), v.cache, v.context)
 }
 
 func (a *desktop) floatReading() floatView {
@@ -74,7 +75,7 @@ func (a *desktop) floatReading() floatView {
 	}
 	v.snapshot = s.Snapshot
 	m := metrics(s.Snapshot)
-	v.speed = m[1].value
+	v.speed = m[1]
 	v.cache = m[2].value + m[2].unit
 	v.context = m[0].value + m[0].unit
 	return v
@@ -135,7 +136,7 @@ func (c *canvas) cacheDot(x, y int, fraction float64, ink color) {
 // 圆心直接对原始读数取整。提示和辅助名称保留原精度，不能先按一位小数舍入。
 func (v floatView) centerTPS() string {
 	s := v.snapshot
-	if !s.HasTPS || !(s.TPS > 0 && s.TPS <= 3000) {
+	if !s.HasTPS || !validTPS(s.TPS) {
 		return "—"
 	}
 	return strconv.Itoa(int(math.Round(s.TPS)))
@@ -148,10 +149,7 @@ func (c *canvas) drawFloat(v floatView) {
 		ink, mark = floatMuted, floatMuted
 	}
 	value := v.centerTPS()
-	size := -22
-	for size < -12 && c.widthOf(value, size, true) > 35 {
-		size++
-	}
+	size := c.fitNumber(value, -22, 35)
 	if v.fast {
 		c.dot(floatCenter, floatCenter, 19, fastPaper)
 		w := c.widthOf(value, size, true) + 2
@@ -172,7 +170,7 @@ func (c *canvas) drawFloat(v floatView) {
 	for i, xy := range [][2]int{{23, 54}, {31, 57}, {39, 57}, {47, 54}} {
 		c.cacheDot(xy[0], xy[1], dots[i], ink)
 	}
-	// 单行数字与圆心对齐，按实测字宽为四位数留出圆弧两侧的间距。
+	// 圆心只显示整数。保持标识和小数留在悬停面板。
 	c.number(rect{16, 20, 38, 30}, value, size, ink, center)
 	c.floatGlass(floatRadius, floatInset)
 }
@@ -195,15 +193,11 @@ func (c *canvas) drawFloatHint(v floatView) {
 	c.text(rect{240, 19, 49, 28}, status, 12, rightColor, right)
 	c.box(rect{26, 52, 262, 1}, 0, floatDivider)
 	s := v.snapshot
-	detail := [3]string{"等待用量记录", "等待回复完成", "等待输入记录"}
-	values := [3]string{"—", v.speed, "—"}
+	detail := [3]string{"等待用量记录", v.speed.caption, "等待输入记录"}
+	values := [3]string{"—", v.speed.value + v.speed.unit, "—"}
 	if s.HasContext && s.ContextWindow > 0 {
 		values[0] = ratioText(100*float64(s.ContextUsed)/float64(s.ContextWindow)) + "%"
 		detail[0] = tokens(s.ContextUsed) + " / " + tokens(s.ContextWindow)
-	}
-	if s.HasTPS {
-		values[1] += " TPS"
-		detail[1] = sampleTime(s.SpeedAt)
 	}
 	if s.HasCache && s.Input > 0 {
 		values[2] = ratioText(100*float64(s.Cached)/float64(s.Input)) + "%"
@@ -215,7 +209,7 @@ func (c *canvas) drawFloatHint(v floatView) {
 			c.box(rect{19, y, 278, 26}, 8, fastPaper)
 		}
 		c.text(rect{26, y, 61, 26}, name, 13, floatMuted, left)
-		c.number(rect{86, y, 75, 26}, values[i], -14, floatInk, right)
+		c.number(rect{86, y, 75, 26}, values[i], c.fitNumber(values[i], -14, 73), floatInk, right)
 		c.text(rect{164, y, 125, 26}, detail[i], 12, floatMuted, right)
 	}
 	note := "拖动圆环移动  ·  双击打开主窗口"

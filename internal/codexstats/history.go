@@ -12,7 +12,7 @@ const (
 	detailTail = 64 << 20
 )
 
-// SpeedSample 是一次可见回复的实际完成时间与速度。
+// SpeedSample 每轮至多一个点。运行中为最新平滑测量，正常收尾后以整轮比值替换。
 type SpeedSample struct {
 	At  time.Time
 	TPS float64
@@ -24,7 +24,7 @@ type CacheSample struct {
 	Input, Cached int64
 }
 
-// SpeedStats 返回所选可见回复样本的算术均值、峰值和谷值。空切片没有统计值。
+// SpeedStats 返回所选轮次的算术均值、峰值和谷值。空切片没有统计值。
 func (s Session) SpeedStats() (average, peak, low float64) {
 	if len(s.SpeedHistory) == 0 {
 		return 0, 0, 0
@@ -56,16 +56,19 @@ func (s Session) CacheHitRate() float64 {
 // 与上下文估算的计数，不持有消息、工具输出、原始请求标识或未写完的一行。
 type historyTracker struct {
 	detailCursor
-	size     int64
-	split    contextTracker
-	turn     string
-	started  time.Time
-	active   bool
-	speeds   []SpeedSample
-	cache    []CacheSample
-	pending  [sha256.Size]byte
-	seen     [][sha256.Size]byte
-	previous usageStamp
+	size       int64
+	split      contextTracker
+	splitFrom  int64
+	threadHash [sha256.Size]byte
+	tps        turnTPS
+	turn       string
+	started    time.Time
+	active     bool
+	speeds     []SpeedSample
+	cache      []CacheSample
+	pending    [sha256.Size]byte
+	seen       [][sha256.Size]byte
+	previous   usageStamp
 }
 
 type usageStamp struct {
@@ -81,46 +84,92 @@ func retain[T any](samples []T, sample T) []T {
 	return append(samples, sample)
 }
 
-func (h *historyTracker) observe(line []byte, now time.Time) {
-	if !bytes.Contains(line, []byte(`"event_msg"`)) && !bytes.Contains(line, []byte(`"token_usage_record"`)) {
+func (h *historyTracker) context(line []byte) {
+	if h.offset >= h.splitFrom {
 		h.split.observe(line)
+	}
+}
+
+func (h *historyTracker) observe(line []byte, now time.Time) {
+	if !bytes.Contains(line, []byte(`"event_msg"`)) && !bytes.Contains(line, []byte(`"token_usage_record"`)) &&
+		!bytes.Contains(line, []byte(`"response_item"`)) {
+		h.context(line)
 		return
 	}
 	var e event
 	if !e.decode(line, now) {
+		// 工具调用的时间戳损坏也意味着缺少计时，不能把调用当作不存在。
+		if h.active && e.Time.IsZero() && bytes.Contains(line, []byte(`"response_item"`)) {
+			h.skipped(line)
+		}
+		return
+	}
+	if !e.forThread(h.threadHash) {
 		return
 	}
 	p := e.Payload
 	if e.Type != "token_usage_record" && (e.Type != "event_msg" || p.Type != "token_count") {
-		h.split.observe(line)
+		h.context(line)
 	}
 	if e.starts() && !e.Time.IsZero() {
+		if h.active && h.turn == p.Turn && h.started.Equal(e.Time) {
+			return
+		}
 		h.turn, h.started, h.active = p.Turn, e.Time, true
 		h.pending = [sha256.Size]byte{}
+		h.tps.begin()
 		return
 	}
-	if !h.active || (h.turn != "" && p.Turn != "" && p.Turn != h.turn) ||
+	if !h.active {
+		// 尾窗首轮可能不完整，只允许其线程累计量为下一轮提供基线。
+		h.tps.counters.observe(e)
+		return
+	}
+	if (h.turn != "" && p.Turn != "" && p.Turn != h.turn) ||
 		(!e.Time.IsZero() && e.Time.Before(h.started)) {
 		return
 	}
+	if p.End > 0 {
+		end := time.UnixMilli(p.End)
+		if end.Before(h.started) || end.After(now.Add(allowedClockSkew)) {
+			return
+		}
+	}
+	h.tps.observe(e)
 	switch {
 	case e.ends():
 		h.active = false
+		h.tps.finish(e)
+		if sample := h.tps.sample; sample.TPS > 0 {
+			h.speeds = retain(h.speeds, sample)
+		}
 	case e.Type == "token_usage_record":
-		h.split.observe(line)
+		h.context(line)
 		// 同一请求随后还有 token_count，不能将两类记录相加。
 		h.pending = [sha256.Size]byte{}
 		if p.ResponseID != "" {
 			h.pending = sha256.Sum256([]byte(p.ResponseID))
 		}
 	case e.Type == "event_msg" && p.Type == "token_count" && p.Info != nil && p.Info.Last != nil:
-		h.split.observe(line)
+		h.context(line)
 		h.cacheUsage(e)
-	case e.Type == "event_msg" && p.Type == "item_completed":
-		if sample, ok := e.visibleSpeed(now); ok && !sample.At.Before(h.started) &&
-			(len(h.speeds) == 0 || sample.At.After(h.speeds[len(h.speeds)-1].At)) {
-			h.speeds = retain(h.speeds, sample)
-		}
+	}
+}
+
+// 已完成的轮次才入历史。运行中的末点只在快照中拼接，保持、重读和收尾
+// 都不会为同一轮重复增加样本。摘要只能由已核实为同一轮的测量填入。
+func (h *historyTracker) applySpeed(result *Session, turn string) {
+	result.SpeedHistory = slices.Clone(h.speeds)
+	t := &h.tps
+	if turn != h.turn || !result.StartedAt.Equal(h.started) || h.active != (result.Status == running) ||
+		t.sample.TPS <= 0 {
+		return
+	}
+	result.HasTPS, result.TPSHeld = true, t.held()
+	result.TPS, result.SpeedAt = t.sample.TPS, t.sample.At
+	result.History = slices.Clone(t.trend)
+	if h.active {
+		result.SpeedHistory = retain(result.SpeedHistory, t.sample)
 	}
 }
 

@@ -289,20 +289,41 @@ func (m metric) display() string {
 	return m.value + m.unit + "，" + m.caption
 }
 
+// 本地速度只读取本轮测量。跨轮历史和服务端回执都不能代填当前读数。
+func speedMetric(s codexstats.Snapshot) metric {
+	m := metric{title: "本地输出速度", value: "—", caption: "等待本轮计时和用量"}
+	if !s.HasTPS || !validTPS(s.TPS) {
+		if s.IsFinished() {
+			m.caption = "本轮计时或用量不足"
+		}
+		return m
+	}
+	m.value, m.unit = tpsText(s.TPS), " TPS"
+	switch {
+	case s.IsFinished():
+		m.caption = "本轮最终值"
+	case s.TPSHeld:
+		m.value = "~" + m.value
+		m.caption = "保持上次值"
+	default:
+		m.caption = "本轮生成中"
+	}
+	if !s.SpeedAt.IsZero() {
+		m.caption += "  " + s.SpeedAt.Local().Format("15:04:05")
+	}
+	return m
+}
+
 func metrics(s codexstats.Snapshot) [3]metric {
 	m := [3]metric{
 		{title: "上下文占用", value: "—", caption: "等待上下文记录"},
-		{title: "输出速度", value: "—", caption: "等待回复完成"},
+		speedMetric(s),
 		{title: "缓存命中率", value: "—", caption: "等待输入缓存记录"},
 	}
 	if s.HasContext && s.ContextWindow > 0 {
 		m[0].value, m[0].percent = metricPercent(s.ContextUsed, s.ContextWindow)
 		m[0].unit = "%"
 		m[0].caption = tokens(s.ContextUsed) + " / " + tokens(s.ContextWindow) + " tokens"
-	}
-	if s.HasTPS && tpsText(s.TPS) != "—" {
-		m[1].value, m[1].unit = tpsText(s.TPS), " TPS"
-		m[1].caption = "最近回复  " + sampleTime(s.SpeedAt)
 	}
 	if s.HasCache && s.Input > 0 {
 		m[2].value, m[2].percent = metricPercent(s.Cached, s.Input)
@@ -348,7 +369,9 @@ func (c *canvas) drawMetricCard(id int, area rect, hot bool) {
 	c.icon(icon, x+29, 155, body)
 	c.text(rect{x + 48, 141, 174, 28}, m.title, 14, body, left)
 	size := -33
-	if c.widthOf(m.value, size, true) > 89 {
+	if id == idSpeed {
+		size = c.fitNumber(m.value, size, 109-c.widthOf(m.unit, 15, true))
+	} else if c.widthOf(m.value, size, true) > 89 {
 		size = -31
 	}
 	c.number(rect{x + 19, 169, 119, 51}, m.value, size, ink, left)

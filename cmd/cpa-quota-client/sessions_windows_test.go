@@ -30,6 +30,7 @@ func exampleSessions(now time.Time, count int) []codexstats.Session {
 			StartedAt: now.Add(time.Duration(i-count) * time.Minute),
 			UpdatedAt: now.Add(-time.Duration(i) * time.Second),
 			Snapshot: codexstats.Snapshot{
+				Status: "运行中", TPSHeld: i == 1,
 				Model: models[i%len(models)], ContextUsed: used, ContextWindow: 272000, Input: input, Cached: hit, TPS: speed,
 				HasContext: true, HasCache: true, HasTPS: true, UsageAt: now.Add(-time.Duration(i+1) * time.Second),
 				SpeedAt: now.Add(-time.Duration(i+12) * time.Second),

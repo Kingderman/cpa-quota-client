@@ -44,7 +44,7 @@ type session struct {
 	info           fs.FileInfo
 	mark           [sha256.Size]byte
 	offset         int64
-	endOffset      int64 // 本轮正常收尾行起点，用于判断其是否已落在详情尾窗之前。
+	turnOffset     int64 // 本轮开始行起点，超长轮次也要从这里恢复全部模型计时。
 	skip           bool
 	pending        bool // 历史已完成会话先只取终点，选中最近完成后再读指标。
 	awaitCount     bool // 同一请求的 token_count 可能晚于 token_usage_record。
@@ -204,12 +204,6 @@ func (r *Reader) lastName(now time.Time) string {
 	return chosen
 }
 
-func (s *session) copy() Session {
-	result := s.Session
-	result.History = slices.Clone(s.History)
-	return result
-}
-
 // 常规刷新枚举当前日期和所有运行中任务的日期。定期重查历史目录以发现旧会话恢复。
 // 如果会话被删除或移走，只清除本次检查过的目录中的失效项。
 func (r *Reader) scan(fsys fs.FS, now time.Time, loadFile func(string, stamp) bool) bool {
@@ -367,13 +361,15 @@ func mainSession(first []byte, name string) *session {
 		offset:         int64(len(first)),
 	}
 	if header.Payload.ID != "" {
-		s.threadHash = sha256.Sum256([]byte(header.Payload.ID))
+		s.threadHash = sha256.Sum256([]byte(strings.ToLower(header.Payload.ID)))
 	}
 	return s
 }
 
 func (s *session) consume(f *os.File, buf *bufio.Reader, size int64, now time.Time) error {
 	if size-s.offset > maxTail {
+		// 跳过的部分可能已经开始新响应。只有窗口内的新证据才能再次匹配回执。
+		s.clearResponse()
 		// 多读前一个字节，若恰为换行符可完整处理第一行。
 		s.offset, s.skip = size-maxTail-1, true
 	}
@@ -387,15 +383,15 @@ func (s *session) consume(f *os.File, buf *bufio.Reader, size int64, now time.Ti
 		case bufio.ErrBufferFull:
 			// 收尾与可见输出事件可能携带很长的回复。仅允许候选事件补读
 			// 至尾窗上限，仍须有完整换行，仅解码白名单元数据。
-			if !s.skip && (terminalPrefix(line) || bytes.Contains(line, []byte(`"AgentMessage"`))) {
+			if !s.skip && (terminalPrefix(line) || bytes.Contains(line, []byte(`"item_completed"`))) {
 				data := make([]byte, min(maxTail, size-s.offset))
 				if _, err := f.ReadAt(data, s.offset); err != nil {
 					return err
 				}
 				if n := bytes.IndexByte(data, '\n'); n >= 0 {
 					var e event
-					if e.decode(data[:n], now) && (e.ends() || e.Payload.Item.Type == "AgentMessage") {
-						s.record(e, now)
+					if e.decode(data[:n], now) && (e.ends() || isModelOutput(e.Payload.Item.Type)) {
+						s.record(e)
 					}
 				} else if len(data) < maxTail {
 					return nil

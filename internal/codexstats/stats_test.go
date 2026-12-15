@@ -19,21 +19,30 @@ func message(at time.Time, tokens, ms int64) string {
 		at.UnixMilli()-ms, at.UnixMilli(), tokens) + "\n"
 }
 
+func official(at time.Time, output int64) string {
+	return fmt.Sprintf(`{"timestamp":%q,"type":"token_usage_record","payload":{"usage":{"output_tokens":%d}}}`,
+		at.Format(time.RFC3339Nano), output) + "\n"
+}
+
+func measured(at time.Time, output, ms int64) string {
+	return message(at, 7, ms) + official(at, output)
+}
+
 func TestLatestUsageAndSpeed(t *testing.T) {
-	s := session{}
-	s.Status = running
-	s.observe([]byte(`{"type":"turn_context","payload":{"model":"gpt-5.4"}}`), testNow)
-	s.observe([]byte(token(testNow, 828400, 15127, 14967, 6016)), testNow)
-	s.observe([]byte(message(testNow.Add(-time.Second), 695, 10232)), testNow)
-	// 限流事件可能复用 token_count 类型，但没有实际的用量。
-	s.observe([]byte(`{"type":"event_msg","payload":{"type":"token_count","info":null}}`), testNow)
-	s.observe([]byte(token(testNow.Add(-time.Second), 1, 1, 1, 1)), testNow)
+	r := fakeHome(t)
+	put(t, r, "2026/12/13/rollout-client.jsonl", currentHeader+
+		`{"type":"turn_context","payload":{"model":"gpt-5.4"}}`+"\n"+
+		token(testNow, 828400, 15127, 14967, 6016)+measured(testNow.Add(-time.Second), 695, 10232)+
+		// 限流事件可能复用 token_count 类型，但没有实际的用量。
+		`{"type":"event_msg","payload":{"type":"token_count","info":null}}`+"\n"+
+		token(testNow.Add(-time.Second), 1, 1, 1, 1), testNow)
+	s := onlyTask(t, r, testNow)
 	if s.Model != "gpt-5.4" || !s.HasContext || s.ContextUsed != 15127 || s.ContextWindow != 828400 ||
 		!s.HasCache || s.Cached != 6016 || s.Input != 14967 || !s.UsageAt.Equal(testNow) {
 		t.Fatalf("上下文和缓存仅应取最近一次调用：%+v", s)
 	}
 	if !s.HasTPS || s.TPS < 67.92 || s.TPS > 67.93 || !s.SpeedAt.Equal(testNow.Add(-time.Second)) {
-		t.Fatalf("可见消息独立计时：%+v", s)
+		t.Fatalf("正式输出量与模型时间独立于上下文：%+v", s)
 	}
 }
 
@@ -61,36 +70,44 @@ func TestMissingCountersAndZeroCache(t *testing.T) {
 	}
 }
 
-func TestOnlyVisibleOutput(t *testing.T) {
-	s := session{}
-	s.Status = running
+func TestContentCountsCannotMeasureOutput(t *testing.T) {
+	r := fakeHome(t)
 	valid := message(testNow, 100, 1000)
-	for _, line := range []string{
-		strings.Replace(valid, "AgentMessage", "Reasoning", 1),
+	items := []string{
+		valid, strings.Replace(valid, "AgentMessage", "Reasoning", 1),
 		strings.Replace(valid, "event_msg", "response_item", 1),
 		strings.Replace(valid, "item_completed", "item_started", 1),
 		message(testNow, 100, 0), message(testNow, 100, -1),
-		message(testNow, 0, 1000), message(testNow, 3001, 1000),
 		message(testNow.Add(time.Hour), 100, 1000),
-		`{"type":"event_msg","payload":{"type":"agent_message","text":"AgentMessage"}}`,
-		`{"type":"event_msg","payload":{"type":"token_count","info":`,
-	} {
-		s.observe([]byte(line), testNow)
+		`{"type":"event_msg","payload":{"type":"agent_message","text":"AgentMessage"}}` + "\n",
+		`{"type":"event_msg","payload":{"type":"token_count","info":` + "\n",
 	}
-	if s.HasTPS || len(s.History) != 0 {
-		t.Fatalf("不应从推理、工具、异常时长或损坏的日志计算速度：%+v", s)
+	put(t, r, "2026/12/13/rollout-client.jsonl", currentHeader+strings.Join(items, ""), testNow)
+	if s := onlyTask(t, r, testNow); s.HasTPS || len(s.History) != 0 || len(s.SpeedHistory) != 0 {
+		t.Fatal("没有正式输出用量，不得按可见消息、文本或损坏行估算速度")
 	}
+}
+
+func TestTurnTrendIsBoundedAndIsolated(t *testing.T) {
+	r := fakeHome(t)
+	var log strings.Builder
+	log.WriteString(currentHeader)
 	for n := 1; n <= maxHistory+4; n++ {
-		s.observe([]byte(message(testNow.Add(time.Duration(n)*time.Second), int64(n), 1000)), testNow)
+		// 输出量递增使每次响应四元组不同，每次累计均速递增。
+		log.WriteString(measured(testNow.Add(time.Duration(n)*time.Second), int64(n), 1000))
 	}
-	s.observe([]byte(message(s.SpeedAt, 24, 1000)), testNow)
-	if len(s.History) != maxHistory || s.History[0] != 5 || s.TPS != 24 || s.History[maxHistory-1] != s.TPS {
-		t.Fatalf("只保留最近 20 次，重复数据不入列：%v", s.History)
+	at := testNow.Add(time.Duration(maxHistory+4) * time.Second)
+	file := put(t, r, "2026/12/13/rollout-client.jsonl", log.String()+measured(at, 24, 1000), at)
+	s := onlyTask(t, r, at)
+	if len(s.History) != maxHistory || s.History[0] <= 1 || s.History[maxHistory-1] != s.TPS ||
+		len(s.SpeedHistory) != 1 || s.SpeedHistory[0].TPS != s.TPS {
+		t.Fatalf("本轮保留最近 20 个平滑点，跨轮详情只留一个当前值：%v", s.History)
 	}
-	prev := s.copy()
-	s.observe([]byte(message(s.SpeedAt.Add(time.Second), 25, 1000)), testNow)
-	if prev.History[0] != 5 || s.History[0] != 6 {
-		t.Fatal("历史切片不能与界面共享")
+	old := s.History[1]
+	s.History[1] = -1
+	appendData(t, file, measured(at.Add(time.Second), 25, 1000))
+	if next := onlyTask(t, r, at.Add(time.Second)); next.History[0] != old || len(next.SpeedHistory) != 1 {
+		t.Fatal("趋势切片不能与界面共享，实时点不得重复加入历史")
 	}
 }
 

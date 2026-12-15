@@ -232,6 +232,14 @@ func (c *canvas) number(b rect, s string, size int, ink color, align int) {
 	c.write(b, s, size, ink, align, true, false)
 }
 
+// 速度读数最多六位，保持时还带有 ~。在不同 DPI 下按实际字宽缩放粗体数字。
+func (c *canvas) fitNumber(text string, size, width int) int {
+	for size < -9 && c.widthOf(text, size, true) > width {
+		size++
+	}
+	return size
+}
+
 func (c *canvas) write(b rect, s string, size int, col color, align int, latin, wrap bool) {
 	if s == "" {
 		return

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Kingderman/cpa-quota-client/internal/codexstats"
 	"github.com/Kingderman/cpa-quota-client/internal/quotaclient"
 )
 
@@ -138,8 +139,12 @@ func exactTokens(n int64) string {
 	return s
 }
 
+func validTPS(v float64) bool {
+	return v > 0 && v <= codexstats.MaxTPS
+}
+
 func tpsText(v float64) string {
-	if v <= 0 || v > 3000 || math.IsNaN(v) {
+	if !validTPS(v) {
 		return "—"
 	}
 	if v < 0.1 {

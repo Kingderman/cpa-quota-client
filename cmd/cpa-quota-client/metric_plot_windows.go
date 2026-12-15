@@ -3,6 +3,8 @@ package main
 import (
 	"fmt"
 	"math"
+
+	"github.com/Kingderman/cpa-quota-client/internal/codexstats"
 )
 
 func (c *canvas) metricButton(id int, b rect, hot bool) {
@@ -102,12 +104,14 @@ func (c *canvas) drawMetricPage() {
 	}
 
 	c.card(rect{26, 234, 792, 288})
-	title, unit := "输出速度历史", "TPS"
+	title := "输出速度历史"
+	caption := fmt.Sprintf("本地计算  ·  %d 轮  ·  输出 Token（含推理）÷ 生成秒数", v.count())
 	if !speed {
-		title, unit = "缓存命中率历史", "%"
+		title = "缓存命中率历史"
+		caption = fmt.Sprintf("本会话共显示 %d 条样本  ·  单位 %%", v.count())
 	}
 	c.text(rect{47, 242, 166, 39}, title, -17, ink, left)
-	c.text(rect{215, 245, 395, 34}, fmt.Sprintf("本会话共显示 %d 条样本  ·  单位 %s", v.count(), unit), 13, subtle, left)
+	c.text(rect{215, 245, 395, 34}, caption, 13, subtle, left)
 	c.box(rect{48, 281, 746, 1}, 0, pale)
 	c.text(rect{26, 528, 552, 32}, "按采样顺序排列  ·  悬停查看，点击锁定或解锁，← → 切换样本", 13, subtle, left)
 	c.rightCaption("shield", 544, "会话统计仅在本机处理")
@@ -120,22 +124,17 @@ func (v *metricView) axis() (float64, float64) {
 		x := v.point(i).value
 		low, high = min(low, x), max(high, x)
 	}
-	minSpan := 1.0
+	minSpan, limit := 1.0, float64(codexstats.MaxTPS)
 	if v.tab == idCacheTab {
-		minSpan = 0.08
+		minSpan, limit = 0.08, 100
 	}
 	span := max(minSpan, high-low)
 	step := math.Pow(10, math.Floor(math.Log10(span/4)))
 	tick := math.Ceil(span/4/step) * step
 	bottom := max(0, math.Floor((low-span*0.06)/tick)*tick)
-	top := math.Ceil((high+span*0.06)/tick) * tick
-	if v.tab == idCacheTab {
-		top = min(100, top)
-	} else {
-		top = min(3000, top)
-	}
+	top := min(limit, math.Ceil((high+span*0.06)/tick)*tick)
 	if top-bottom < minSpan {
-		if (v.tab == idCacheTab && top+minSpan > 100) || (v.tab == idSpeedTab && top+minSpan > 3000) {
+		if top+minSpan > limit {
 			bottom = max(0, top-minSpan)
 		} else {
 			top = bottom + minSpan
@@ -164,7 +163,10 @@ func (c *canvas) drawHistory() {
 	c.box(controls[idTrend].bounds, 0, white)
 	n := v.count()
 	if n == 0 {
-		heading, caption := "等待首条输出速度记录", "回复完成并写入计时数据后，这里将显示速度趋势。"
+		heading, caption := "等待首条输出速度记录", "收到本轮输出用量和模型生成计时后，这里将显示速度。"
+		if v.task.IsFinished() {
+			heading, caption = "暂无可用的速度记录", "本轮缺少可信的计时或输出用量。"
+		}
 		if v.tab == idCacheTab {
 			heading, caption = "等待首条缓存记录", "收到包含输入量与缓存命中量的记录后，这里将显示趋势。"
 		}

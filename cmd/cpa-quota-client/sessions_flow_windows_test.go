@@ -40,6 +40,17 @@ func (f flowTask) finish(t *testing.T, at time.Time, terminal string) {
 	f.append(t, at.Add(time.Millisecond), "event_msg", fmt.Sprintf(`{"type":"item_completed","turn_id":%q,"item":{"type":"CommandExecution"}}`, f.turn))
 }
 
+func (f flowTask) modelTime(t *testing.T, kind string, end time.Time, duration time.Duration) {
+	t.Helper()
+	// 可见文本特意只给 1 token，速度必须取自同轮的正式用量。
+	f.append(t, end, "event_msg", fmt.Sprintf(`{"type":"item_completed","turn_id":%q,"item":{"type":%q},"started_at_ms":%d,"completed_at_ms":%d,"content_token_count":1}`, f.turn, kind, end.Add(-duration).UnixMilli(), end.UnixMilli()))
+}
+
+func (f flowTask) count(t *testing.T, at time.Time, output, cached int) {
+	t.Helper()
+	f.append(t, at, "event_msg", fmt.Sprintf(`{"type":"token_count","turn_id":%q,"info":{"model_context_window":1000,"last_token_usage":{"input_tokens":200,"cached_input_tokens":%d,"output_tokens":%d,"total_tokens":%d}}}`, f.turn, cached, output, 200+output))
+}
+
 func startFlowTask(t *testing.T, dir string, i int, at time.Time, child bool) flowTask {
 	t.Helper()
 	id := fmt.Sprintf("%08x-0000-7000-8000-%012x", i+1, i+1)
@@ -49,11 +60,17 @@ func startFlowTask(t *testing.T, dir string, i int, at time.Time, child bool) fl
 	if child {
 		source = `{"subagent":{"thread_spawn":{}}}`
 	}
-	f.append(t, at, "session_meta", fmt.Sprintf(`{"source":%s,"id":%q,"cwd":"C:/fixture/project-%02d"}`, source, id, i/2))
+	f.append(t, at.Add(-4*time.Second), "session_meta", fmt.Sprintf(`{"source":%s,"id":%q,"cwd":"C:/fixture/project-%02d"}`, source, id, i/2))
+	// 先留下完整的上一轮，速度历史应保留 109 TPS，主读数只看新轮。
+	previous := flowTask{path: f.path, turn: "previous"}
+	previous.append(t, at.Add(-4*time.Second), "event_msg", `{"type":"task_started","turn_id":"previous"}`)
+	previous.modelTime(t, "AgentMessage", at.Add(-3*time.Second), time.Second)
+	previous.append(t, at.Add(-2*time.Second), "token_usage_record", `{"turn_id":"previous","usage":{"output_tokens":109}}`)
+	previous.finish(t, at.Add(-time.Second), "task_complete")
 	f.append(t, at, "event_msg", fmt.Sprintf(`{"type":"task_started","turn_id":%q,"started_at":%d,"model_context_window":1000}`, f.turn, at.Unix()))
 	f.append(t, at, "turn_context", fmt.Sprintf(`{"turn_id":%q,"model":"fixture-model-%02d"}`, f.turn, i))
-	f.append(t, at.Add(time.Second), "event_msg", fmt.Sprintf(`{"type":"token_count","info":{"model_context_window":1000,"last_token_usage":{"input_tokens":200,"cached_input_tokens":%d,"total_tokens":%d}}}`, 125+2*i, 300+10*i))
-	f.append(t, at.Add(2*time.Second), "event_msg", fmt.Sprintf(`{"type":"item_completed","turn_id":%q,"thread_id":%q,"item":{"type":"AgentMessage"},"started_at_ms":%d,"completed_at_ms":%d,"content_token_count":%d}`, f.turn, id, at.UnixMilli(), at.UnixMilli()+2000, 131+2*i))
+	f.modelTime(t, "AgentMessage", at.Add(2*time.Second), 2*time.Second)
+	f.count(t, at.Add(2*time.Second+time.Millisecond), 131+2*i, 125+2*i)
 	return f
 }
 
@@ -98,7 +115,7 @@ func exerciseWindowSessions(t *testing.T, home string, click func(int), query fu
 		}
 		for _, want := range []string{
 			fmt.Sprintf("project-%02d", index/2), fmt.Sprintf("#%08x", index+1),
-			fmt.Sprintf("fixture-model-%02d", index), fmt.Sprintf("%d.0%%", 30+index),
+			fmt.Sprintf("fixture-model-%02d", index), fmt.Sprintf("%.1f%%", float64(331+2*index)/10),
 			fmt.Sprintf("%d.5 TPS", 65+index), fmt.Sprintf("%d.5%%", 62+index),
 		} {
 			if !app.shown(id) || !strings.Contains(label, want) {
@@ -161,12 +178,15 @@ func exerciseWindowSessions(t *testing.T, home string, click func(int), query fu
 	}
 	// 同目录的第二个任务追加新请求，不得覆盖第一个任务，也不应按写入时间重排行。
 	update := now.Add(-47 * time.Second)
-	tasks[1].append(t, update.Add(-time.Second), "event_msg", `{"type":"token_count","info":{"model_context_window":1000,"last_token_usage":{"input_tokens":200,"cached_input_tokens":192,"total_tokens":555}}}`)
-	tasks[1].append(t, update, "event_msg", fmt.Sprintf(`{"type":"item_completed","turn_id":%q,"item":{"type":"AgentMessage"},"started_at_ms":%d,"completed_at_ms":%d,"content_token_count":109}`, tasks[1].turn, update.UnixMilli()-1000, update.UnixMilli()))
+	tasks[1].modelTime(t, "Reasoning", update, time.Second)
+	refresh(len(tasks))
+	checkResidentLabel(t, app.handles[idSessionRow+1], "~66.5 TPS", "保持上次值")
+	// 133 + 167 个输出，生成 3 秒。0.65 × 66.5 + 0.35 × 100 = 78.225。
+	tasks[1].count(t, update.Add(time.Millisecond), 167, 192)
 	refresh(len(tasks))
 	checkMetrics(idSessionRow, 0)
 	updated := readText(app.handles[idSessionRow+1], 512)
-	for _, field := range []string{"#00000002", "fixture-model-01", "55.5%", "109.0 TPS", "96.0%"} {
+	for _, field := range []string{"#00000002", "fixture-model-01", "36.7%", "78.2 TPS", "本轮生成中", "96.0%"} {
 		if !strings.Contains(updated, field) {
 			t.Fatalf("增量刷新后第二个任务未展示 %s", field)
 		}
@@ -192,7 +212,8 @@ func exerciseWindowSessions(t *testing.T, home string, click func(int), query fu
 	click(idSpeed)
 	// 当前查看的任务先完成，另一个稍后结束。轮询前新写入的最后一条速度应保留在原任务。
 	lastAt := now.Add(-41 * time.Second)
-	tasks[expandedRows].append(t, lastAt, "event_msg", fmt.Sprintf(`{"type":"item_completed","turn_id":%q,"item":{"type":"AgentMessage"},"started_at_ms":%d,"completed_at_ms":%d,"content_token_count":149}`, tasks[expandedRows].turn, lastAt.UnixMilli()-1000, lastAt.UnixMilli()))
+	tasks[expandedRows].modelTime(t, "AgentMessage", lastAt, time.Second)
+	tasks[expandedRows].count(t, lastAt.Add(time.Millisecond), 296, 160) // 最终速度 (151 + 296) / 3 = 149
 	for i := sessionRows; i < len(tasks); i++ {
 		tasks[i].finish(t, now.Add(time.Duration(-28-i)*time.Second), "task_complete")
 	}
@@ -203,6 +224,7 @@ func exerciseWindowSessions(t *testing.T, home string, click func(int), query fu
 	if app.recent == nil || app.recent.ID != "00000005" || app.inspect.task.TPS != 149 || !strings.Contains(readText(app.handles[idTrend], 1024), "149.0 TPS") {
 		t.Fatal("同时结束时概览应保留最近完成，详情应保留自己的最后速度")
 	}
+	checkResidentLabel(t, app.handles[idTrend], "第 2 / 2 轮", "本轮最终值")
 	click(idMetricBack)
 	if app.sessionPage != 0 || app.selectedID != "" || app.expanded || !app.shown(idQuery) {
 		t.Fatal("选中会话结束且任务数回落后应自动收起，返回有效的列表页")
@@ -246,6 +268,7 @@ func exerciseWindowSessions(t *testing.T, home string, click func(int), query fu
 	tasks[0].finish(t, now.Add(-4*time.Second), "turn_aborted")
 	refresh(0)
 	checkMetrics(idStats, 13)
+	checkResidentLabel(t, app.handles[idSpeed], "本轮最终值")
 	click(idCache)
 	if app.inspect == nil || app.inspect.status != "已完成" || !app.shown(idTrend) {
 		t.Fatal("最近完成的任务应可查看历史")

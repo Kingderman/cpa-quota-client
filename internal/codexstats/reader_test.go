@@ -85,11 +85,11 @@ func TestNoSessionOrOnlyChildren(t *testing.T) {
 		t.Fatal(status)
 	}
 	const day = "2026/12/13/"
-	fake := currentHeader + message(testNow, 80, 1000)
+	fake := currentHeader + measured(testNow, 80, 1000)
 	put(t, r, day+"auth.json", fake, testNow)
 	put(t, r, "unrelated/rollout-x.jsonl", fake, testNow)
 	for i := range 12 {
-		put(t, r, fmt.Sprintf("%srollout-child-%d.jsonl", day, i), subHeader+lifecycle(testNow, "task_started", "child")+message(testNow, 90, 1000), testNow)
+		put(t, r, fmt.Sprintf("%srollout-child-%d.jsonl", day, i), subHeader+lifecycle(testNow, "task_started", "child")+measured(testNow, 90, 1000), testNow)
 	}
 	if s, status := r.readActive(testNow); len(s) != 0 || status != missing {
 		t.Fatalf("没有主会话：%+v", s)
@@ -103,7 +103,7 @@ func TestNoSessionOrOnlyChildren(t *testing.T) {
 func TestIncrementalAndPartialLine(t *testing.T) {
 	r := fakeHome(t)
 	line := token(testNow, 2000, 900, 800, 0)
-	file := put(t, r, "2026/12/13/rollout-main.jsonl", currentHeader+message(testNow, 50, 500)+line[:23], testNow)
+	file := put(t, r, "2026/12/13/rollout-main.jsonl", currentHeader+measured(testNow, 50, 500)+line[:23], testNow)
 	s := onlyTask(t, r, testNow)
 	if s.HasContext || !s.HasTPS || s.TPS != 100 {
 		t.Fatalf("仅处理完整行：%+v", s)
@@ -112,10 +112,10 @@ func TestIncrementalAndPartialLine(t *testing.T) {
 	if again := onlyTask(t, r, testNow); r.files["2026/12/13/rollout-main.jsonl"].offset != offset || len(again.History) != 1 {
 		t.Fatal("无新增数据时不可重复记样本")
 	}
-	appendData(t, file, line[23:]+message(testNow.Add(time.Second), 55, 1000))
+	appendData(t, file, line[23:]+measured(testNow.Add(time.Second), 55, 1000))
 	got := onlyTask(t, r, testNow.Add(time.Second))
 	if !got.HasContext || got.ContextUsed != 900 || !got.HasCache || got.Cached != 0 ||
-		len(got.History) != 2 || got.History[0] != 100 || got.TPS != 55 || r.files["2026/12/13/rollout-main.jsonl"].offset != r.files["2026/12/13/rollout-main.jsonl"].info.Size() {
+		len(got.History) != 2 || got.History[0] != 100 || got.TPS != 89.5 || r.files["2026/12/13/rollout-main.jsonl"].offset != r.files["2026/12/13/rollout-main.jsonl"].info.Size() {
 		t.Fatalf("补齐半行后应顺序读取：%+v", got)
 	}
 }
@@ -124,25 +124,25 @@ func TestConcurrentTasksAndResume(t *testing.T) {
 	r := fakeHome(t)
 	old := "2026/10/01/rollout-older.jsonl"
 	put(t, r, old, mainHeader+lifecycle(testNow.Add(-time.Hour), "task_started", "t0")+
-		message(testNow.Add(-time.Hour), 30, 1000), testNow.Add(-time.Hour))
+		measured(testNow.Add(-time.Hour), 30, 1000), testNow.Add(-time.Hour))
 	a := put(t, r, "2026/12/13/rollout-one.jsonl", currentHeader+token(testNow, 1000, 370, 300, 100), testNow.Add(-time.Hour))
 	if s := onlyTask(t, r, testNow); !s.HasCache || s.HasTPS {
 		t.Fatalf("应以实际事件时间判活，不能按 mtime 丢弃：%+v", s)
 	}
 	b := put(t, r, "2026/12/13/rollout-two.jsonl", mainHeader+lifecycle(testNow, "task_started", "b")+
-		message(testNow, 70, 1000), testNow)
+		measured(testNow, 70, 1000), testNow)
 	tasks, _ := r.readActive(testNow)
 	if len(tasks) != 2 || tasks[0].HasTPS || tasks[0].Cached != 100 || tasks[1].HasCache || tasks[1].TPS != 70 {
 		t.Fatalf("并发会话读数相互独立：%+v", tasks)
 	}
-	appendData(t, a, message(testNow.Add(time.Second), 88, 1000))
+	appendData(t, a, measured(testNow.Add(time.Second), 88, 1000))
 	tasks, _ = r.readActive(testNow.Add(time.Second))
 	if len(tasks) != 2 || tasks[0].TPS != 88 || tasks[1].TPS != 70 {
 		t.Fatalf("新写入不重排，也不覆盖其他任务：%+v", tasks)
 	}
 	appendData(t, b, lifecycle(testNow.Add(2*time.Second), "turn_aborted", "b"))
 	appendData(t, a, lifecycle(testNow.Add(2*time.Second), "task_complete", "one"))
-	put(t, r, old, mainHeader+lifecycle(testNow, "task_started", "old")+message(testNow.Add(2*time.Second), 43, 1000), testNow.Add(-time.Hour))
+	put(t, r, old, mainHeader+lifecycle(testNow, "task_started", "old")+measured(testNow.Add(2*time.Second), 43, 1000), testNow.Add(-time.Hour))
 	if s := onlyTask(t, r, testNow.Add(historyScan)); s.TPS != 43 || len(s.History) != 1 {
 		t.Fatalf("跨日会话恢复后应能被发现：%+v", s)
 	}
@@ -154,7 +154,7 @@ func TestConcurrentTasksAndResume(t *testing.T) {
 func TestTruncateAndRewrite(t *testing.T) {
 	r := fakeHome(t)
 	const name = "2026/12/13/rollout-main.jsonl"
-	put(t, r, name, currentHeader+message(testNow, 60, 1000), testNow)
+	put(t, r, name, currentHeader+measured(testNow, 60, 1000), testNow)
 	if !onlyTask(t, r, testNow).HasTPS {
 		t.Fatal("缺少基准样本")
 	}
@@ -170,18 +170,18 @@ func TestTruncateAndRewrite(t *testing.T) {
 
 func TestBoundedTailAndOversizedLine(t *testing.T) {
 	r := fakeHome(t)
-	data := currentHeader + message(testNow.Add(-time.Second), 4, 1000) +
+	data := currentHeader + measured(testNow.Add(-time.Second), 4, 1000) +
 		strings.Repeat("x", maxTail+1) + "\n" +
 		"not json\n" + strings.Repeat(" ", maxLine+10) + message(testNow, 12, 1000) +
 		token(testNow, 1000, 400, 340, 120)
 	file := put(t, r, "2026/12/13/rollout-large.jsonl", data, testNow)
-	if s := onlyTask(t, r, testNow); s.HasTPS || !s.HasCache || s.Cached != 120 {
-		t.Fatalf("尾部截断行和超长行都应跳过，随后继续读取：%+v", s)
+	if s := onlyTask(t, r, testNow); s.TPS != 4 || !s.HasCache || s.Cached != 120 {
+		t.Fatalf("摘要窗口外的完整计时仍应有效，截断行及超长行应跳过：%+v", s)
 	}
 	appendData(t, file, strings.Repeat(" ", maxLine+10))
 	onlyTask(t, r, testNow)
-	appendData(t, file, message(testNow, 88, 1000)+message(testNow.Add(time.Second), 71, 1000))
-	if s := onlyTask(t, r, testNow); s.TPS != 71 || len(s.History) != 1 {
+	appendData(t, file, message(testNow, 88, 1000)+measured(testNow.Add(time.Second), 71, 1000))
+	if s := onlyTask(t, r, testNow); s.TPS != 15.725 || len(s.History) != 2 {
 		t.Fatalf("跨刷新周期的超长行不能在中途重新解析：%+v", s)
 	}
 }
@@ -189,14 +189,14 @@ func TestBoundedTailAndOversizedLine(t *testing.T) {
 func TestReplaceWithSameStamp(t *testing.T) {
 	r := fakeHome(t)
 	const name = "2026/12/13/rollout-main.jsonl"
-	original := put(t, r, name, currentHeader+message(testNow, 60, 1000), testNow)
+	original := put(t, r, name, currentHeader+measured(testNow, 60, 1000), testNow)
 	if s := onlyTask(t, r, testNow); s.TPS != 60 {
 		t.Fatal("初始文件读取失败")
 	}
 	if err := os.Rename(original, original+".bak"); err != nil {
 		t.Fatal(err)
 	}
-	put(t, r, name, currentHeader+message(testNow, 42, 1000), testNow)
+	put(t, r, name, currentHeader+measured(testNow, 42, 1000), testNow)
 	if s := onlyTask(t, r, testNow); s.TPS != 42 || len(s.History) != 1 {
 		t.Fatalf("同名同大小、同修改时刻的新文件仍应重读：%+v", s)
 	}
@@ -264,7 +264,7 @@ func TestLocalStats(t *testing.T) {
 			t.Fatal("历史样本超限")
 		}
 		for i, p := range s.SpeedHistory {
-			if p.TPS <= 0 || p.TPS > maxTPS || p.At.IsZero() || (i > 0 && !p.At.After(s.SpeedHistory[i-1].At)) {
+			if p.TPS <= 0 || p.TPS > MaxTPS || p.At.IsZero() || (i > 0 && p.At.Before(s.SpeedHistory[i-1].At)) {
 				t.Fatal("速度样本无效或时间顺序异常")
 			}
 		}
