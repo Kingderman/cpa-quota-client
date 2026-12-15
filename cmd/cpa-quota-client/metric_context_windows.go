@@ -104,8 +104,8 @@ func (c *canvas) drawBreakdown() {
 
 	c.card(rect{294, 133, 524, 389})
 	c.text(rect{315, 146, 170, 37}, "已用上下文构成", -17, ink, left)
-	c.box(rect{459, 152, 80, 25}, 7, pale)
-	c.text(rect{459, 152, 80, 25}, "本机估算", -13, body, center)
+	c.box(rect{459, 152, 80, 25}, 13, selectedFill)
+	c.text(rect{459, 152, 80, 25}, "本机估算", -13, blueText, center)
 	c.text(rect{544, 149, 251, 31}, "各项占已用 Token 的比例", 13, subtle, right)
 	c.box(rect{315, 192, 480, 1}, 0, pale)
 	c.text(rect{316, 196, 169, 30}, "来源", 13, subtle, left)
@@ -119,7 +119,7 @@ func (c *canvas) drawBreakdown() {
 			c.box(rect{385, y - 11, 48, 22}, 6, pale)
 			c.text(rect{385, y - 11, 48, 22}, "上报", 12, body, center)
 		}
-		c.bar(rect{444, y - 3, 127, 6}, p, ink)
+		c.bar(rect{444, y - 2, 127, 5}, p, blue)
 		c.number(rect{574, y - 16, 124, 32}, num, -15, body, right)
 		c.number(rect{703, y - 16, 92, 32}, pct, -15, ink, right)
 	}

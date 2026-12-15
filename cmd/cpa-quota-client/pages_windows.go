@@ -9,7 +9,8 @@ func (c *canvas) drawPrices() {
 		c.text(rect{445, 87, 167, 34}, displayPriceCurrency(p, c.showRMB)+"  /  每百万 Token", 14, subtle, right)
 		return
 	}
-	c.text(rect{26, 84, 207, 33}, "模型价目表", -20, ink, left)
+	c.icon("tag", 37, 101, ink)
+	c.text(rect{57, 84, 179, 33}, "模型价目表", -19, ink, left)
 	c.text(rect{26, 116, 207, 25}, "倍率按本档折后输入价计算", 13, subtle, left)
 	if c.shown(idFilter) {
 		c.field(idFilter, rect{510, 96, 164, 38})
@@ -33,7 +34,7 @@ func (c *canvas) drawPrices() {
 	case cat.status != "":
 		c.empty(340, "价格同步失败", cat.status, true)
 	case cat.updated.IsZero():
-		c.empty(340, "等待服务器提供价格", "服务端开通价目表后，点击「同步价格」获取报价。", false)
+		c.empty(340, "尚未同步价格", "点击「同步价格」查看模型和费用，未连接时会先打开设置。", false)
 	case len(cat.items) == 0:
 		c.empty(340, "暂无模型价格", "本次同步成功，当前没有可显示的模型报价。", false)
 	case len(cat.visible) == 0:
@@ -117,8 +118,8 @@ func (c *canvas) drawPriceInfo() {
 			name = name[n:]
 		}
 	}
-	c.box(rect{48, 192, 86, 27}, 7, pale)
-	c.text(rect{48, 192, 86, 27}, priceMode(p), -13, body, center)
+	c.box(rect{48, 192, 86, 27}, 14, selectedFill)
+	c.text(rect{48, 192, 86, 27}, priceMode(p), -13, blueText, center)
 	unit := " Token"
 	if p.ContextMode == "" {
 		unit = ""
@@ -173,26 +174,28 @@ func (c *canvas) field(id int, b rect) {
 }
 
 func (c *canvas) drawSettings() {
-	c.card(rect{26, 95, 792, 418})
-	c.icon("shield", 60, 133, body)
-	c.text(rect{79, 114, 302, 38}, "服务连接", -18, ink, left)
-	c.icon("sliders", 469, 133, body)
-	c.text(rect{490, 114, 292, 38}, "应用偏好", -18, ink, left)
-	c.box(rect{425, 119, 1, 276}, 0, pale)
-	c.text(rect{52, 168, 348, 28}, "CPA 服务器地址", -14, body, left)
-	c.field(idURL, rect{52, 202, 348, 43})
-	c.text(rect{52, 247, 351, 32}, "例如 https://cpa.example.com，仅本机可用 HTTP。", 13, subtle, left)
-	c.text(rect{52, 282, 348, 28}, "插件 Key", -14, body, left)
-	c.field(idKey, rect{52, 316, 348, 43})
-	c.text(rect{52, 361, 351, 32}, "使用 cum- 开头的 Key。修改地址后需重新填写。", 13, subtle, left)
+	c.card(rect{26, 86, 396, 334})
+	c.card(rect{436, 86, 382, 334})
+	c.icon("shield", 59, 115, ink)
+	c.text(rect{78, 97, 302, 36}, "服务连接", -17, ink, left)
+	c.icon("sliders", 469, 115, ink)
+	c.text(rect{489, 97, 290, 36}, "应用偏好", -17, ink, left)
+	c.text(rect{49, 134, 350, 27}, "CPA 服务器地址", -14, ink, left)
+	c.field(idURL, rect{49, 165, 351, 40})
+	c.text(rect{49, 206, 354, 23}, "例如 https://cpa.example.com，仅本机可用 HTTP。", 12, subtle, left)
+	c.text(rect{49, 231, 350, 21}, "插件 Key", -14, ink, left)
+	c.field(idKey, rect{49, 254, 351, 40})
+	c.text(rect{49, 295, 353, 23}, "使用 cum- 开头的 Key，修改地址后需重新填写。", 12, subtle, left)
+	c.box(rect{49, 324, 351, 1}, 0, pale)
+	c.text(rect{49, 328, 350, 28}, "界面动效", -14, ink, left)
 	c.box(rect{460, 324, 333, 1}, 0, pale)
 	c.text(rect{460, 328, 333, 28}, "默认退出方式", -14, ink, left)
-	c.box(rect{52, 414, 742, 1}, 0, pale)
+	c.box(rect{26, 505, 792, 1}, 0, border)
 	msg := c.hint
 	if msg == "" {
 		msg = "保存设置不会自动查询额度或同步价格。"
 	}
-	c.write(rect{52, 451, 500, 53}, msg, 14, body, left, false, true)
+	c.write(rect{30, 452, 530, 50}, msg, 14, body, left, false, true)
 	c.text(rect{420, 523, 52, 36}, "更新源", -13, body, right)
 }
 
@@ -222,7 +225,9 @@ func (c *canvas) drawToggle(id int, b rect, hot bool) {
 	rail := rect{c.x(b.x+b.w-1) - c.px(42), c.y(b.y + 16), c.px(42), c.px(24)}
 	c.fillPixels(rail, rail.h, track.argb())
 	thumb := rail.inset(c.px(3))
-	if on {
+	if tr, ok := c.transitions[id]; ok {
+		thumb.x += int(tr.value*float64(thumb.w-thumb.h) + .5)
+	} else if on {
 		thumb.x += thumb.w - thumb.h
 	}
 	thumb.w = thumb.h

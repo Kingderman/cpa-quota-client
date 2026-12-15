@@ -78,7 +78,7 @@ func (m *priceMotion) frame() (line, opacity float64) {
 func (a *desktop) startPriceMotion() {
 	a.stopPriceMotion()
 	p, ok := a.catalog.selectedPrice()
-	if !ok || !a.mainVisible() || !metricMotionEnabled() {
+	if !ok || !a.mainVisible() || !a.animateUI() {
 		return
 	}
 	for _, item := range priceItems(p, a.showRMB) {

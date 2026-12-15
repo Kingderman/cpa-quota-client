@@ -39,8 +39,7 @@ function New-QuotaClientIcon([string]$Path) {
     $frames = [Collections.Generic.List[byte[]]]::new()
     $outline = [Drawing.Drawing2D.GraphicsPath]::new()
     $surface = [Drawing.SolidBrush]::new([Drawing.ColorTranslator]::FromHtml('#1A1C1F'))
-    $dot = [Drawing.SolidBrush]::new([Drawing.Color]::White)
-    $pen = [Drawing.Pen]::new([Drawing.Color]::White, 2.6)
+    $pen = [Drawing.Pen]::new([Drawing.Color]::White, 3.6)
     try {
         # 以 36 × 36 为图标画板，每个尺寸单独光栅化。
         $outline.AddArc(0, 0, 20, 20, 180, 90)
@@ -50,11 +49,6 @@ function New-QuotaClientIcon([string]$Path) {
         $outline.CloseFigure()
         $pen.StartCap = $pen.EndCap = [Drawing.Drawing2D.LineCap]::Round
         $pen.LineJoin = [Drawing.Drawing2D.LineJoin]::Round
-        $points = [Drawing.PointF[]]@(
-            [Drawing.PointF]::new(6, 19), [Drawing.PointF]::new(11, 19),
-            [Drawing.PointF]::new(15, 10), [Drawing.PointF]::new(21, 26),
-            [Drawing.PointF]::new(25, 17), [Drawing.PointF]::new(30, 17)
-        )
         foreach ($size in $sizes) {
             $bitmap = [Drawing.Bitmap]::new($size, $size)
             $graphics = [Drawing.Graphics]::FromImage($bitmap)
@@ -64,8 +58,11 @@ function New-QuotaClientIcon([string]$Path) {
                 $graphics.PixelOffsetMode = [Drawing.Drawing2D.PixelOffsetMode]::HighQuality
                 $graphics.ScaleTransform(($size / 36.0), ($size / 36.0))
                 $graphics.FillPath($surface, $outline)
-                $graphics.DrawLines($pen, $points)
-                $graphics.FillEllipse($dot, [single]23.8, [single]6.8, [single]4.4, [single]4.4)
+                # 与主窗的三个读数柱共用比例，最小尺寸仍保留清晰的负空间。
+                for ($i = 0; $i -lt 3; $i++) {
+                    $x = [single](10.8 + 7.2 * $i)
+                    $graphics.DrawLine($pen, $x, [single]26.4, $x, [single](19.2 - 6 * $i))
+                }
                 $bitmap.Save($frame, [Drawing.Imaging.ImageFormat]::Png)
                 $frames.Add($frame.ToArray())
             } finally {
@@ -76,7 +73,6 @@ function New-QuotaClientIcon([string]$Path) {
         }
     } finally {
         $pen.Dispose()
-        $dot.Dispose()
         $surface.Dispose()
         $outline.Dispose()
     }

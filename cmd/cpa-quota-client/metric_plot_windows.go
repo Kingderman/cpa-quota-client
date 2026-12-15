@@ -40,12 +40,12 @@ func (c *canvas) metricButton(id int, b rect, hot bool) {
 		if selected {
 			bg, fg = ink, white
 		}
-		c.box(b, 8, bg)
+		c.box(b, b.h/2, bg)
 		c.text(b, c.label(id), -13, fg, center)
 		return
 	}
 	if selected || hot {
-		c.box(b, controlRadius, bg)
+		c.box(b, b.h/2, bg)
 	}
 	c.text(b, c.label(id), -14, fg, center)
 }
@@ -62,7 +62,7 @@ func (c *canvas) drawMetricPage() {
 		c.number(rect{129 + width, 84, 85, 35}, "#"+v.task.ID, 14, subtle, left)
 	}
 	statusX := 225 + width
-	c.box(rect{statusX, 88, 81, 26}, 8, pale)
+	c.box(rect{statusX, 88, 81, 26}, 13, pale)
 	c.text(rect{statusX, 88, 81, 26}, v.status, 13, body, center)
 	if v.tab == idContextTab {
 		c.drawContextFoot()
@@ -204,13 +204,13 @@ func (c *canvas) drawHistory() {
 	}
 	if n > 1 {
 		// 逐点连线，保留峰谷，避免平滑曲线生成未经采样的极值。
-		c.shape(pale, 0, append(pts, p.x+p.w, p.y+p.h, p.x, p.y+p.h)...)
-		c.shape(ink, 1.8, pts...)
+		c.shape(selectedFill, 0, append(pts, p.x+p.w, p.y+p.h, p.x, p.y+p.h)...)
+		c.shape(blue, 1.9, pts...)
 	}
 	for i := 0; i < n; i++ {
 		x, y := pts[2*i], pts[2*i+1]
 		if i != selected && n <= 20 {
-			c.dot(x, y, 4, ink)
+			c.dot(x, y, 4, blue)
 			c.dot(x, y, 2, white)
 		}
 	}
@@ -218,6 +218,7 @@ func (c *canvas) drawHistory() {
 	for yy := p.y; yy < p.y+p.h; yy += 6 {
 		c.box(rect{x, yy, 1, 3}, 0, blue)
 	}
+	c.dot(x, y, 9, 0xcce6ff)
 	c.dot(x, y, 7, white)
 	c.dot(x, y, 5, blue)
 	c.dot(x, y, 2, white)

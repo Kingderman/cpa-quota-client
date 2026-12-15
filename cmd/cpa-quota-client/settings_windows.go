@@ -11,6 +11,8 @@ type settingsIO struct {
 	writeStartup     func(bool) error
 	saveConnection   func(quotaclient.Settings) error
 	saveUpdateSource func(string) error
+	saveCompact      func(bool) error
+	saveMotion       func(int) error
 }
 
 var closeOptions = [...]closeChoice{closeAsk, closeToTray, closeExit}

@@ -10,9 +10,6 @@ import (
 
 var (
 	metricBlend    = gdi32.NewProc("GdiAlphaBlend")
-	metricSave     = gdi32.NewProc("SaveDC")
-	metricRestore  = gdi32.NewProc("RestoreDC")
-	metricExclude  = gdi32.NewProc("ExcludeClipRect")
 	metricRedraw   = user32.NewProc("RedrawWindow")
 	metricSettings = user32.NewProc("SystemParametersInfoW")
 
@@ -32,6 +29,7 @@ type metricMotion struct {
 	start               time.Time
 	duration            time.Duration
 	closing             bool
+	entrance            rect
 	from, progress      float64 // 0=概览，1=详情
 }
 
@@ -43,8 +41,30 @@ func (m *metricMotion) close() {
 	}
 }
 
+// 窗口尺寸改变时只绘制目标视图，不缩放文字、不采集桌面，也不保留连接页输入。
+func (a *desktop) revealOverview() {
+	if a.page != overview || !a.panelVisible() || a.tray.hidden || a.tray.disposed || !a.animateUI() {
+		return
+	}
+	a.stopMetricMotion()
+	area := rect{0, 0, pageWidth, pageHeight}
+	if a.mini() {
+		area = rect{0, 0, miniWidth, miniHeight}
+	}
+	m := &metricMotion{entrance: area, frame: a.newCanvas(area), detail: a.metricSnapshot(a.inspect), duration: 210 * time.Millisecond}
+	if m.frame == nil || m.detail == nil || !m.render(0) {
+		m.close()
+		return
+	}
+	m.start = time.Now()
+	a.motion = m
+	if timer, _, _ := setTimer.Call(a.hwnd, metricTimer, 15, 0); timer == 0 {
+		a.stopMetricMotion()
+	}
+}
+
 func (a *desktop) startMetricMotion(v *metricView, closing bool) {
-	if a.listing() || !a.panelVisible() || a.tray.hidden || a.tray.disposed || !metricMotionEnabled() {
+	if a.compact || a.listing() || !a.panelVisible() || a.tray.hidden || a.tray.disposed || !a.animateUI() {
 		a.stopMetricMotion()
 		return
 	}
@@ -113,12 +133,15 @@ func (a *desktop) stopMetricMotion() {
 }
 
 // 主窗有 WS_CLIPCHILDREN。所有内容控件与父窗按同一帧的像素边界同步取图，
-// 不重绘固定的顶栏。结束时通过常规 WM_PAINT 显示最新采样与键盘焦点。
+// 切换尺寸时包含顶栏。结束时通过常规 WM_PAINT 显示最新采样与键盘焦点。
 func (a *desktop) redrawMetricBody(now bool) {
 	if a.hwnd == 0 {
 		return
 	}
-	area := windows.Rect{Top: int32(a.px(69)), Right: int32(a.px(pageWidth)), Bottom: int32(a.px(pageHeight))}
+	area := windows.Rect{Right: int32(a.px(pageWidth)), Bottom: int32(a.px(pageHeight))}
+	if a.motion != nil && a.motion.entrance.w == 0 {
+		area.Top = int32(a.px(69))
+	}
 	flags := uintptr(0x0001 | 0x0080) // RDW_INVALIDATE | RDW_ALLCHILDREN
 	if now {
 		flags |= 0x0100 // RDW_UPDATENOW
@@ -129,7 +152,11 @@ func (a *desktop) redrawMetricBody(now bool) {
 func (m *metricMotion) paint(dc uintptr, r rect) bool {
 	c := m.frame
 	x, y := c.x(r.x), c.y(r.y)
-	ok, _, _ := bitBlt.Call(dc, 0, 0, uintptr(c.x(r.x+r.w)-x), uintptr(c.y(r.y+r.h)-y),
+	w, h := min(c.width, c.x(r.x+r.w))-x, min(c.height, c.y(r.y+r.h))-y
+	if w <= 0 || h <= 0 {
+		return false
+	}
+	ok, _, _ := bitBlt.Call(dc, 0, 0, uintptr(w), uintptr(h),
 		c.dc, uintptr(x), uintptr(y), 0x00cc0020)
 	return ok != 0
 }
@@ -153,8 +180,13 @@ func (a *desktop) newMetricMotion(v *metricView) *metricMotion {
 func (a *desktop) metricSnapshot(v *metricView) *canvas {
 	screen := *a
 	screen.inspect, screen.motion, screen.hover = v, nil, 0
+	screen.transitions = nil
 	screen.fast.fastTargets = screen.fastSurfaces(time.Now(), true, false)
-	c := screen.newCanvas(rect{0, 0, pageWidth, pageHeight})
+	bounds := rect{0, 0, pageWidth, pageHeight}
+	if screen.mini() {
+		bounds = rect{0, 0, miniWidth, miniHeight}
+	}
+	c := screen.newCanvas(bounds)
 	if c == nil {
 		return nil
 	}
@@ -198,27 +230,15 @@ func (c *canvas) metricLayer(src *canvas, r rect, dx, dy int, opacity float64) b
 	return ok != 0
 }
 
-// 背景从下方轻移入场。主体卡片单独绘制，不在起点或终点留下重影。
-func (c *canvas) metricBody(src *canvas, hole rect, dy int, opacity float64) bool {
-	if opacity <= 0 {
-		return true
-	}
-	c.finishGraphics()
-	token, _, _ := metricSave.Call(c.dc)
-	if token == 0 {
-		return false
-	}
-	defer metricRestore.Call(c.dc, token)
-	hole = hole.inset(-2) // 同时排除 GDI+ 圆角边缘的抗锯齿像素。
-	l, t := c.x(hole.x), c.y(hole.y+dy)
-	clip, _, _ := metricExclude.Call(c.dc, uintptr(l), uintptr(t), uintptr(c.x(hole.x+hole.w)), uintptr(c.y(hole.y+hole.h+dy)))
-	return clip != 0 && c.metricLayer(src, rect{0, 69, pageWidth, pageHeight - 69}, 0, dy, opacity)
-}
-
 func (m *metricMotion) render(p float64) bool {
 	m.progress = p
 	c := m.frame
 	defer c.finishGraphics()
+	if m.entrance.w > 0 {
+		c.box(m.entrance, 0, white)
+		dy := int(math.Round(9 * (1 - p)))
+		return c.metricLayer(m.detail, m.entrance, 0, dy, 0.50+0.50*p)
+	}
 	if p <= 0 || p >= 1 {
 		src := m.home
 		if p >= 1 {
@@ -227,52 +247,13 @@ func (m *metricMotion) render(p float64) bool {
 		ok, _, _ := bitBlt.Call(c.dc, 0, 0, uintptr(c.width), uintptr(c.height), src.dc, 0, 0, 0x00cc0020)
 		return ok != 0
 	}
-	start := controls[m.card].bounds
-	end := rect{26, 134, 254, 86}
-	if m.card == idStats {
-		end = rect{26, 133, 252, 389}
-	}
-	ramp := func(a, b float64) float64 {
-		u := min(1., max(0., (p-a)/(b-a)))
-		return u * u * (3 - 2*u)
-	}
-	lerp := func(a, b int) int { return a + int(math.Round(float64(b-a)*p)) }
-	c.box(rect{0, 69, pageWidth, pageHeight - 69}, 0, backdrop)
-	if !c.metricBody(m.home, start, lerp(0, 12), 1-ramp(.03, .45)) ||
-		!c.metricBody(m.detail, end, lerp(21, 0), ramp(.39, .94)) {
-		return false
-	}
-
-	// 上下文向下舒展，速度/缓存向左收拢到对应摘要。
-	start.h -= 4 // 概览控件末尾 4 DIP 为留白
-	b := rect{lerp(start.x, end.x), lerp(start.y, end.y), lerp(start.w, end.w), lerp(start.h, end.h)}
-	c.card(b)
-	copyContent := func(src *canvas, original rect, alpha float64) bool {
-		r := original
-		r.w, r.h = min(b.w, r.w), min(b.h, r.h)
-		return c.metricLayer(src, r.inset(8), b.x-original.x, b.y-original.y, alpha)
-	}
-	if (p < .26 || m.card == idStats) && !copyContent(m.home, start, 1-ramp(.16, .30)) {
-		return false
-	}
-	if m.card != idStats {
-		return copyContent(m.detail, end, ramp(.205, .335))
-	}
-	// 圆环下方的三行数值和时间戳整行显现，避免伸展时切断字形。
-	top := end
-	top.h = 233
-	if !copyContent(m.detail, top, ramp(.23, .36)) {
-		return false
-	}
-	for i := range 4 {
-		row := rect{end.x + 8, end.y + 225 + i*36, end.w - 16, 36}
-		if i == 3 {
-			row.h = 48
-		}
-		reveal := float64(row.y+row.h-end.y-start.h) / float64(end.h-start.h)
-		if !c.metricLayer(m.detail, row, b.x-end.x, b.y-end.y, ramp(reveal, min(1., reveal+.13))) {
-			return false
-		}
-	}
-	return true
+	// 对齐原生像素，只滑动内容区。两侧布局宽度不同，切换过程中不裁切读数。
+	top := rect{0, 0, pageWidth, 69}
+	body := rect{0, 69, pageWidth, pageHeight - 69}
+	c.box(body, 0, backdrop)
+	shift := int(math.Round(14 * p))
+	mix := p * p * (3 - 2*p)
+	return c.metricLayer(m.home, top, 0, 0, 1) &&
+		c.metricLayer(m.home, body, -shift, 0, 1) &&
+		c.metricLayer(m.detail, body, 14-shift, 0, mix)
 }

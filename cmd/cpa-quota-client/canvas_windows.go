@@ -143,7 +143,11 @@ func (a *desktop) paint(h uintptr) {
 	if a.paintFastSummary(dc, ps.Paint) {
 		return
 	}
-	if c := a.newCanvas(rect{0, 0, pageWidth, pageHeight}); c != nil {
+	bounds := rect{0, 0, pageWidth, pageHeight}
+	if a.mini() {
+		bounds = rect{0, 0, miniWidth, miniHeight}
+	}
+	if c := a.newCanvas(bounds); c != nil {
 		c.drawPage()
 		c.commit(dc)
 	}
@@ -159,7 +163,7 @@ func (a *desktop) ownerDraw(lp uintptr) uintptr {
 	if id < idHome || id >= idEnd || item.Hwnd != a.handles[id] {
 		return 0
 	}
-	if a.motion != nil && id >= idQuery && id <= idQuota && a.motion.paint(item.DC, a.controlBounds(id)) {
+	if a.motion != nil && (a.motion.entrance.w > 0 || id >= idQuery && id <= idQuota) && a.motion.paint(item.DC, a.controlBounds(id)) {
 		return 1
 	}
 	if c := a.newCanvas(a.controlBounds(id)); c != nil {

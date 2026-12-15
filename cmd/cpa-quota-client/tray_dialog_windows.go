@@ -198,7 +198,7 @@ func closeProc(h uintptr, m uint32, w, l uintptr) uintptr {
 
 func (c *canvas) drawCloseBackground() {
 	c.box(rect{0, 0, closeWidth, closeHeight}, 0, backdrop)
-	c.text(rect{21, 7, 365, 42}, "关闭后如何处理？", -18, ink, left)
+	c.text(rect{22, 7, 365, 42}, "关闭额度助手", -18, ink, left)
 }
 
 func (c *canvas) drawCloseButton(index int, pressed, focused bool) {
@@ -222,10 +222,10 @@ func (c *canvas) drawCloseButton(index int, pressed, focused bool) {
 	}
 	x, y := r.x+29, r.y+32
 	if btn.id == closeToTray {
-		c.dot(x, y, 17, pale)
-		c.shape(ink, 1.8, x, y-9, x, y+2)
-		c.shape(ink, 1.8, x-5, y-3, x, y+2, x+5, y-3)
-		c.shape(ink, 1.8, x-8, y+3, x-8, y+7, x+8, y+7, x+8, y+3)
+		c.dot(x, y, 17, selectedFill)
+		c.shape(blueText, 1.8, x, y-9, x, y+2)
+		c.shape(blueText, 1.8, x-5, y-3, x, y+2, x+5, y-3)
+		c.shape(blueText, 1.8, x-8, y+3, x-8, y+7, x+8, y+7, x+8, y+3)
 	} else {
 		c.dot(x, y, 17, pale)
 		c.arc(x, y, 8, -52, 284, 2, ink)

@@ -111,28 +111,6 @@ func (v floatView) gauge() (sweep float64, dots [4]float64) {
 	return
 }
 
-var (
-	floatClip      = gdip.NewProc("GdipSetClipRectI")
-	floatClearClip = gdip.NewProc("GdipResetClip")
-)
-
-func (c *canvas) cacheDot(x, y int, fraction float64, ink color) {
-	if fraction < 0 {
-		c.dot(x, y, 2, floatQuiet)
-		return
-	}
-	c.dot(x, y, 3, ink)
-	if fraction < 1 {
-		c.dot(x, y, 2, white)
-		if fraction > 0 {
-			fill := int(math.Round(fraction * float64(c.px(4))))
-			floatClip.Call(c.g(), uintptr(c.x(x-2)), uintptr(c.y(y-3)), uintptr(fill), uintptr(c.px(6)), 0)
-			c.dot(x, y, 2, ink)
-			floatClearClip.Call(c.g())
-		}
-	}
-}
-
 // 圆心直接对原始读数取整。提示和辅助名称保留原精度，不能先按一位小数舍入。
 func (v floatView) centerTPS() string {
 	s := v.snapshot
@@ -156,22 +134,21 @@ func (c *canvas) drawFloat(v floatView) {
 		c.fastField(rect{17, 16, 36, 34}, 31, .98,
 			rect{floatCenter - w/2, floatCenter + size*3/8, w, -size*3/4 + 2})
 	}
-	sweep, dots := v.gauge()
-	if sweep < 0 {
+	_, quarters := v.gauge()
+	if quarters[0] < 0 {
 		for i := 0; i < 12; i++ {
 			c.arc(floatCenter, floatCenter, floatArcRadius, float64(155+i*20), 10, 2, floatQuiet)
 		}
 	} else {
 		c.arc(floatCenter, floatCenter, floatArcRadius, 150, 240, 3, floatTrack)
+		sweep := (quarters[0] + quarters[1] + quarters[2] + quarters[3]) * 60
 		if sweep > 0 {
 			c.arc(floatCenter, floatCenter, floatArcRadius, 150, sweep, 3, mark)
 		}
 	}
-	for i, xy := range [][2]int{{23, 54}, {31, 57}, {39, 57}, {47, 54}} {
-		c.cacheDot(xy[0], xy[1], dots[i], ink)
-	}
+	c.number(rect{21, 46, 28, 14}, "TPS", -10, floatMuted, center)
 	// 圆心只显示整数。保持标识和小数留在悬停面板。
-	c.number(rect{16, 20, 38, 30}, value, size, ink, center)
+	c.number(rect{16, 17, 38, 30}, value, size, ink, center)
 	c.floatGlass(floatRadius, floatInset)
 }
 
@@ -193,24 +170,23 @@ func (c *canvas) drawFloatHint(v floatView) {
 	c.text(rect{240, 19, 49, 28}, status, 12, rightColor, right)
 	c.box(rect{26, 52, 262, 1}, 0, floatDivider)
 	s := v.snapshot
-	detail := [3]string{"等待用量记录", v.speed.caption, "等待输入记录"}
-	values := [3]string{"—", v.speed.value + v.speed.unit, "—"}
-	if s.HasContext && s.ContextWindow > 0 {
-		values[0] = ratioText(100*float64(s.ContextUsed)/float64(s.ContextWindow)) + "%"
-		detail[0] = tokens(s.ContextUsed) + " / " + tokens(s.ContextWindow)
-	}
+	cache, counts := "—", "等待输入记录"
 	if s.HasCache && s.Input > 0 {
-		values[2] = ratioText(100*float64(s.Cached)/float64(s.Input)) + "%"
-		detail[2] = tokens(s.Cached) + " / " + tokens(s.Input)
+		cache = ratioText(100*float64(s.Cached)/float64(s.Input)) + "%"
+		counts = tokens(s.Cached) + " / " + tokens(s.Input)
 	}
-	for i, name := range []string{"上下文", "输出速度", "缓存命中"} {
-		y := 58 + i*27
-		if i == 1 && v.fast {
-			c.box(rect{19, y, 278, 26}, 8, fastPaper)
-		}
-		c.text(rect{26, y, 61, 26}, name, 13, floatMuted, left)
-		c.number(rect{86, y, 75, 26}, values[i], c.fitNumber(values[i], -14, 73), floatInk, right)
-		c.text(rect{164, y, 125, 26}, detail[i], 12, floatMuted, right)
+	if v.fast {
+		c.box(rect{19, 58, 278, 36}, 10, fastPaper)
+	}
+	c.text(rect{26, 59, 64, 33}, "本地速度", 13, floatMuted, left)
+	value := v.speed.value + v.speed.unit
+	c.number(rect{86, 59, 75, 33}, value, c.fitNumber(value, -14, 73), floatInk, right)
+	c.text(rect{164, 59, 125, 33}, v.speed.caption, 12, floatMuted, right)
+	c.text(rect{26, 96, 64, 33}, "缓存命中", 13, floatMuted, left)
+	c.number(rect{86, 96, 75, 33}, cache, -14, blueText, right)
+	c.text(rect{164, 96, 125, 33}, counts, 12, floatMuted, right)
+	if s.HasCache && s.Input > 0 {
+		c.bar(rect{26, 132, 262, 4}, 100*float64(s.Cached)/float64(s.Input), blue)
 	}
 	note := "拖动圆环移动  ·  双击打开主窗口"
 	if v.count > 1 {

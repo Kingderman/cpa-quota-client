@@ -37,7 +37,7 @@ func (a *desktop) fastSurfaces(now time.Time, panel, dial bool) (out fastTargets
 		if v := a.inspect; v.tab == idSpeedTab && (v.status == "运行中" || v.status == "已完成") {
 			out.detail = a.isFast(v.task, now)
 		}
-	case a.listing():
+	case a.listing() && !a.mini():
 		for i := range out.rows {
 			s, ok := a.sessionAt(i)
 			if !ok {
@@ -46,7 +46,7 @@ func (a *desktop) fastSurfaces(now time.Time, panel, dial bool) (out fastTargets
 			out.rows[i] = a.isFast(s, now)
 		}
 	default:
-		if s, ok := a.detail(); ok {
+		if s, ok := a.currentTask(); ok {
 			out.card = a.isFast(s, now)
 		}
 	}
@@ -73,7 +73,7 @@ func (a *desktop) animateFast(now time.Time, panel, tick bool) {
 	switch {
 	case next == (fastTargets{}):
 		a.stopFastMotion()
-	case !tick && !metricMotionEnabled():
+	case !tick && !a.animateUI():
 		a.stopFastMotion()
 		a.fast.fastTargets = next
 	default:

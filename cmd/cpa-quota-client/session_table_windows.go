@@ -7,44 +7,31 @@ func (c *canvas) drawSessionHeader() {
 		c.drawSessionTable()
 		return
 	}
-	if c.selectedID == "" {
-		c.text(rect{26, 79, 113, 35}, "Codex 会话", -19, ink, left)
+	x := 26
+	if c.selectedID != "" {
+		x = 151
 	}
 	s, ok := c.detail()
 	if !ok {
-		c.text(rect{181, 80, 637, 34}, "本地统计无需连接 CPA 服务", 13, subtle, right)
+		c.text(rect{x, 80, 196, 34}, "本机 Codex", -18, ink, left)
+		c.text(rect{x + 142, 80, 480, 34}, "等待会话，查看本地指标无需配置服务", 13, subtle, left)
 		return
 	}
-
-	status, fg, bg := "运行中", ink, pale
-	moment, caption := s.UsageAt, "用量记录"
-	if moment.IsZero() {
-		moment, caption = s.StartedAt, "开始于"
-	}
+	marker, status := blue, "运行中"
 	if len(c.sessions) == 0 {
-		status, fg, bg = "最近完成", body, border
-		moment, caption = s.UpdatedAt, "完成于"
+		marker, status = subtle, "最近完成"
 	}
-	if !moment.IsZero() {
-		c.rightCaption("time", 97, caption+"  "+sampleTime(moment))
+	c.dot(x+6, 97, 4, marker)
+	name := s.Project
+	if name == "" {
+		name = "本机 Codex"
 	}
-
-	// 标识独占一列，不随同名项目或长模型名一起被截断。
-	x := 143
-	chipWidth := c.widthOf(status, -13, false) + 24
-	c.box(rect{x, 85, chipWidth, 25}, 8, bg)
-	c.text(rect{x + 5, 85, chipWidth - 10, 25}, status, 13, fg, center)
-	x += chipWidth + 15
-	nameWidth := min(172, c.widthOf(s.Project, -14, false)+3)
-	c.text(rect{x, 81, nameWidth, 32}, s.Project, -14, ink, left)
-	x += nameWidth + 8
-	id := "#" + s.ID
-	c.number(rect{x, 81, 82, 32}, id, 14, subtle, left)
-	x += c.widthOf(id, 14, true) + 16
-	if s.Model != "" {
-		c.box(rect{x, 90, 1, 14}, 0, border)
-		c.text(rect{x + 15, 81, 615 - x - 15, 32}, s.Model, 14, body, left)
-	}
+	w := min(200, c.widthOf(name, -18, false)+3)
+	c.text(rect{x + 20, 79, w, 35}, name, -18, ink, left)
+	x += w + 30
+	c.number(rect{x, 80, 90, 34}, "#"+s.ID, 13, subtle, left)
+	c.text(rect{x + 94, 80, 597 - x - 94, 34}, s.Model, 14, body, left)
+	c.text(rect{599, 80, 89, 34}, status, 13, body, right)
 }
 
 func (c *canvas) drawSessionTable() {
@@ -76,7 +63,7 @@ func (c *canvas) drawSessionTable() {
 		s    string
 	}{
 		{45, 143, "项目"}, {199, 83, "会话 ID"}, {288, 128, "模型"},
-		{433, 139, "上下文占用"}, {583, 110, "输出速度  TPS"}, {700, 99, "缓存命中率"},
+		{459, 133, "本地速度  TPS"}, {638, 142, "缓存命中率"},
 	} {
 		c.text(rect{column.x, b.y, column.w, 34}, column.s, -13, body, left)
 	}
@@ -136,18 +123,15 @@ func (c *canvas) drawSessionRow(row int, b rect, hot bool) {
 	c.text(rect{288, b.y, 128, b.h}, model, 14, body, left)
 	m := metrics(s.Snapshot)
 
-	c.bar(rect{433, y - 3, 64, 6}, m[0].percent, blue)
-	c.number(rect{500, b.y, 61, b.h}, m[0].value+m[0].unit, -15, ink, right)
+	c.bar(rect{638, y - 2, 72, 5}, m[2].percent, blue)
 	tone := ink
 	if c.fast.rows[row] {
-		c.box(rect{577, y - 12, 112, 24}, 8, fastPaper)
-		c.fastField(rect{579, y - 11, 61, 22}, 16, .85, rect{})
+		c.box(rect{446, y - 12, 161, 24}, 8, fastPaper)
+		c.fastField(rect{447, y - 11, 94, 22}, 16, .85, rect{})
 		tone = fastInk
 	}
-	c.sparkline(rect{583, y - 7, 40, 14}, s.History, c.fast.rows[row])
-	c.number(rect{628, b.y, 57, b.h}, m[1].value, c.fitNumber(m[1].value, -15, 55), tone, right)
-	c.arc(710, y, 7, 0, 360, 2.6, pale)
-	c.arc(710, y, 7, -90, m[2].percent*3.6, 2.6, ink)
-	c.number(rect{720, b.y, 61, b.h}, m[2].value+m[2].unit, -15, ink, right)
+	c.sparkline(rect{459, y - 7, 65, 14}, s.History, c.fast.rows[row])
+	c.number(rect{537, b.y, 63, b.h}, m[1].value, c.fitNumber(m[1].value, -15, 55), tone, right)
+	c.number(rect{716, b.y, 65, b.h}, m[2].value+m[2].unit, -15, ink, right)
 	c.shape(subtle, 1.5, 795, y-4, 799, y, 795, y+4)
 }

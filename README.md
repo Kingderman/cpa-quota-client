@@ -1,22 +1,22 @@
 # CPA 额度助手
 
-Windows x64 原生桌面客户端。查看本机 Codex 各会话的上下文占用、输出速度和缓存命中率。连接兼容的 CPA 服务后，能查询当前插件 Key 的剩余额度、重置次数和最近一次成功请求的性能。
+Windows x64 原生桌面客户端。用小窗查看本机 Codex 的输出速度和缓存命中率。连接兼容的 CPA 服务后，能查询当前插件 Key 的剩余额度、重置次数和最近一次成功请求的性能。
 
 **[下载 Windows x64 便携版](https://github.com/Kingderman/cpa-quota-client/releases/latest/download/cpa-quota-client-windows-amd64.zip)** · [版本与校验文件](https://github.com/Kingderman/cpa-quota-client/releases/latest) · [使用指南](docs/client-quota.md) · [价目表接口](docs/client-prices.md)
 
-![CPA 额度助手概览](docs/images/overview.png)
+![CPA 额度助手小窗](docs/images/compact.png)
 
 截图使用合成数据。实际额度、报价和模型名称取决于你的服务器与本机会话。
 
 ## 快速使用
 
 1. 解压便携包，双击 `cpa-quota-client.exe`。查看本机 Codex 指标无需填写密钥。
-2. 多个主会话运行时，点击一行选择任务，再点指标卡查看详情。
-3. 要查询额度，在「设置」中填写 CPA 基础地址和 `cum-` 开头的插件 Key，保存后点击「查询额度」。不要填写服务器管理密钥。
-4. 在「可用额度」选择「百分比」或「金额」。新版使用同次响应的金额上限和余额在本地计算百分比；连接旧服务端时仍可显示它实际提供的数据。
-5. 在「可用额度」查看 **Banked Reset** 剩余次数。需要恢复额度时，点击「重置额度」并再次确认。成功后消耗 1 次，刷新当前 Key 的各周期和总额度。[查看使用条件](docs/client-quota.md#banked-reset)
+2. 点击项目名切换会话。点击速度或缓存查看历史，按 `Esc` 返回。点击「展开详情」或按 `Ctrl+M` 在小窗与完整概览之间切换。
+3. 点击「连接服务」或右上角的「… → 设置」，填写 CPA 基础地址和 `cum-` 开头的插件 Key，保存后点击「查询额度」。不要填写服务器管理密钥。
+4. 小窗显示总余额和剩余比例。服务器只提供其中一项时，按实际返回显示。仅有周期限额时，请展开详情查看。
+5. 在完整概览的「剩余额度」查看 **Banked Reset** 剩余次数。需要恢复额度时，点击「重置额度」并再次确认。成功后消耗 1 次，刷新当前 Key 的各周期和总额度。[查看使用条件](docs/client-quota.md#banked-reset)
 6. 在额度卡底部查看当前 Key 最近一次成功请求的 TPS、输出 Token 数、生成耗时和首字延迟。点击「查询额度」刷新。[了解计算方法与缺失值](docs/client-quota.md#最近一次请求的性能)
-7. 点击「打开悬浮窗」或右键点击托盘图标。拖动仪表外圈可调整位置，客户端会记住开关和位置。悬浮窗和上方会话卡继续显示本机 Codex 数据。
+7. 点击右上角的悬浮窗图标或右键点击托盘图标。拖动仪表外圈可调整位置，客户端会记住开关和位置。悬浮窗和上方会话卡继续显示本机 Codex 数据。
 
 ## 更新客户端
 
@@ -30,7 +30,7 @@ Windows x64 原生桌面客户端。查看本机 Codex 各会话的上下文占�
 
 ![悬浮仪表及鼠标悬停详情](docs/images/float-hover.png)
 
-上方圆弧是上下文占用率，中央整数是输出速度，底部四点各代表 25% 的缓存命中率。鼠标悬停可查看详细读数。多会话时，点击数字切换任务，双击返回主窗口。
+蓝色弧线表示缓存命中率，中央整数是输出速度（TPS）。鼠标悬停可查看详细读数。多会话时，点击数字切换任务，双击返回主窗口。
 
 关闭主窗口时可选择收进托盘或完全退出。勾选「记住我的选择」后，仍可在「设置 → 默认退出方式」中改回每次询问。右键点击悬浮窗或托盘图标，选择「退出应用」则直接退出。
 
@@ -46,7 +46,7 @@ Windows x64 原生桌面客户端。查看本机 Codex 各会话的上下文占�
 
 ![使用合成数据展示 Fast 响应的输出速度卡片](docs/images/priority-tps.gif)
 
-需要配套宿主与插件支持 [Fast 回执接口](docs/client-quota.md#fast-响应提示)。多会话按轮次分别匹配。缺少轮次标识时，等待响应完成后按响应 ID 匹配。关闭 Windows 动画效果可保留静态提示。
+需要配套宿主与插件支持 [Fast 回执接口](docs/client-quota.md#fast-响应提示)。多会话按轮次分别匹配。缺少轮次标识时，等待响应完成后按响应 ID 匹配。在「设置 → 界面动效」中可选择「跟随系统」「流畅」或「关闭」。关闭后保留静态提示。
 
 ## 数据与隐私
 
@@ -59,13 +59,12 @@ Windows x64 原生桌面客户端。查看本机 Codex 各会话的上下文占�
 <details>
 <summary>查看多会话、指标详情与价目表截图</summary>
 
+![完整概览](docs/images/overview.png)
 ![多会话看板](docs/images/multiple.png)
 ![上下文分项](docs/images/context.png)
 ![输出速度历史](docs/images/speed.png)
 ![缓存命中率历史](docs/images/cache.png)
-![旧版界面：模型排序、星标收藏与上下文分档](docs/images/catalog-tiers.png)
-
-上图是旧版价目表。v0.1.2 在当前折扣右侧依次显示上下文长度、该档费用倍率和输出价格。
+![模型排序、星标收藏与上下文分档](docs/images/catalog-tiers.png)
 
 ![价格详情：服务端原价和现价](docs/images/tier-details.png)
 ![设置](docs/images/settings-tray.png)

@@ -167,6 +167,10 @@ func (a *desktop) acceptSessions(s sessionSample) {
 }
 
 func (a *desktop) updateSessions() {
+	if a.hwnd != 0 && a.page == overview && (a.mini() || a.narrow) {
+		a.refresh()
+		return
+	}
 	if a.motion != nil && a.listing() && a.inspect == nil {
 		a.stopMetricMotion()
 	}
@@ -205,7 +209,7 @@ func (a *desktop) toggleExpanded() {
 }
 
 func (a *desktop) pageBy(delta int) bool {
-	if a.inspect != nil {
+	if a.inspect != nil || a.mini() {
 		return false
 	}
 	switch {
@@ -226,7 +230,15 @@ func (a *desktop) pageBy(delta int) bool {
 func isSessionRow(id int) bool { return id >= idSessionRow && id < idSessionRow+expandedRows }
 
 func (a *desktop) controlBounds(id int) rect {
+	if a.mini() {
+		if b, ok := miniBounds[id]; ok {
+			return b
+		}
+	}
 	b := controls[id].bounds
+	if (id == idBankedStatus || id == idBankedRedeem) && !a.shown(idQuotaAmount) {
+		b.x += 175
+	}
 	if isPriceStar(id) {
 		// 一颗星对应当前页内的整个模型，独立于各档详情按钮。
 		g := a.catalog.modelSpan(id - idPriceStar)
