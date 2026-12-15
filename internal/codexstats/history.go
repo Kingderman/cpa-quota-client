@@ -59,6 +59,7 @@ type historyTracker struct {
 	size       int64
 	split      contextTracker
 	splitFrom  int64
+	prefixEnd  int64 // 首次回放之前的旧区段，仅用于补缺失的累计基线。
 	threadHash [sha256.Size]byte
 	tps        turnTPS
 	turn       string
@@ -91,6 +92,10 @@ func (h *historyTracker) context(line []byte) {
 }
 
 func (h *historyTracker) observe(line []byte, now time.Time) {
+	h.observeRow(line, now, nil)
+}
+
+func (h *historyTracker) observeRow(line []byte, now time.Time, restore func(event)) {
 	if !bytes.Contains(line, []byte(`"event_msg"`)) && !bytes.Contains(line, []byte(`"token_usage_record"`)) &&
 		!bytes.Contains(line, []byte(`"response_item"`)) {
 		h.context(line)
@@ -112,7 +117,7 @@ func (h *historyTracker) observe(line []byte, now time.Time) {
 		h.context(line)
 	}
 	if e.starts() && !e.Time.IsZero() {
-		if h.active && h.turn == p.Turn && h.started.Equal(e.Time) {
+		if h.active && h.turn != "" && h.turn == p.Turn {
 			return
 		}
 		h.turn, h.started, h.active = p.Turn, e.Time, true
@@ -129,11 +134,15 @@ func (h *historyTracker) observe(line []byte, now time.Time) {
 		(!e.Time.IsZero() && e.Time.Before(h.started)) {
 		return
 	}
-	if p.End > 0 {
+	if e.Type == "event_msg" && p.Type == "item_completed" && p.End > 0 {
 		end := time.UnixMilli(p.End)
 		if end.Before(h.started) || end.After(now.Add(allowedClockSkew)) {
 			return
 		}
+	}
+	if restore != nil && h.prefixEnd > 0 && !h.tps.incomplete && h.tps.turn == 0 &&
+		(e.Type == "token_usage_record" || e.Type == "event_msg" && p.Type == "token_count") {
+		restore(e)
 	}
 	h.tps.observe(e)
 	switch {

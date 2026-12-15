@@ -211,6 +211,9 @@ func (s *session) record(e event) {
 		return
 	}
 	if e.starts() && !e.Time.IsZero() {
+		if s.Status == running && s.turn != "" && s.turn == e.Payload.Turn {
+			return
+		}
 		s.begin(e)
 		return
 	}
@@ -244,8 +247,8 @@ func (s *session) record(e event) {
 }
 
 // 逆向扫描按实际换行位置取完整行。跨块时只补读这一行的缺口，
-// 超长行仅允许候选终止事件补读，避免把大段工具输出装入内存。
-func (b *buffers) lineAt(f *os.File, suffix []byte, offset, size int64) ([]byte, error) {
+// 超长行仅允许与此次逆查相关的候选事件补读，避免把大段工具输出装入内存。
+func (b *buffers) lineAt(f *os.File, suffix []byte, offset, size int64, allowLong func([]byte) bool) ([]byte, error) {
 	if size <= 0 || size >= maxTail {
 		return nil, nil
 	}
@@ -263,7 +266,7 @@ func (b *buffers) lineAt(f *os.File, suffix []byte, offset, size int64) ([]byte,
 	if size < maxLine {
 		return prefix, nil
 	}
-	if !terminalPrefix(prefix) {
+	if !allowLong(prefix) {
 		return nil, nil
 	}
 	line := make([]byte, size)
@@ -272,78 +275,111 @@ func (b *buffers) lineAt(f *os.File, suffix []byte, offset, size int64) ([]byte,
 	return line, err
 }
 
-// 首读或追加跨越尾窗时，逆向分块找最近一轮开始位置。即使工具输出很大，
-// task_started 早已离开 4 MiB 的指标窗口，也能确定当前任务及其初始模型。
-func (s *session) seekTurn(f *os.File, b *buffers, now time.Time, hydrate bool) error {
+// 从尾到头按行访问 [from, to)，跳过尚未换行的尾行。逆查起点和累计量
+// 共用同一缓存，不移动正向增量读取的游标，也不把大段正文拼入内存。
+func (b *buffers) reverseLines(f *os.File, from, to int64, allowLong func([]byte) bool, visit func([]byte, int64, int64) bool) error {
 	if b.tail == nil {
 		b.tail = make([]byte, 2*maxLine)
 	}
-	lineEnd := int64(-1) // 未遇到换行前只是一段未完成的尾行。
-	var model, project, turn string
-	var terminalEnd int64
-search:
-	for end := s.info.Size(); end > s.offset; {
-		start := max(s.offset, end-maxLine)
+	lineEnd := int64(-1)
+	for end := to; end > from; {
+		start := max(from, end-maxLine)
 		block := b.tail[:end-start]
 		if _, err := f.ReadAt(block, start); err != nil {
 			return err
 		}
 		for limit := len(block); limit >= 0; {
 			stop := bytes.LastIndexByte(block[:limit], '\n')
-			if stop < 0 && start != s.offset {
+			if stop < 0 && start != from {
 				break
 			}
 			limit = stop
 			pos := start + int64(stop+1)
-			after := lineEnd + 1
-			line, err := b.lineAt(f, block[stop+1:], pos, lineEnd-pos)
+			line, err := b.lineAt(f, block[stop+1:], pos, lineEnd-pos, allowLong)
 			if err != nil {
 				return err
 			}
-			lineEnd = pos - 1
-			if !bytes.Contains(line, []byte(`"event_msg"`)) &&
-				!bytes.Contains(line, []byte(`"turn_context"`)) {
-				continue
-			}
-			var e event
-			if !e.decode(line, now) || !e.forThread(s.threadHash) {
-				continue
-			}
-			if e.Type == "turn_context" && model == "" {
-				model, turn = displayModel(e.Payload.Model), e.Payload.Turn
-				if e.Payload.CWD != "" {
-					project = displayProject(e.Payload.CWD)
-				}
-			}
-			if e.starts() && !e.Time.IsZero() {
-				s.begin(e)
-				s.turnOffset = pos
-				if turn == "" || s.turn == "" || turn == s.turn {
-					s.Model = model
-					if project != "" {
-						s.Project = project
-					}
-				}
-				s.offset, s.skip = after, false
-				break search
-			}
-			if !e.ends() {
-				continue
-			}
-			if pos < s.info.Size()-maxTail {
-				terminalEnd = after
-			}
-			if !hydrate && s.Status != running && !e.Time.IsZero() &&
-				now.Sub(e.Time) >= idleTimeout {
-				s.Status, s.UpdatedAt, s.pending = "", e.Time, e.success()
-				if s.pending {
-					s.Status = finished
-				}
-				s.offset, s.skip = after, false
+			if len(line) > 0 && visit(line, pos, lineEnd+1) {
 				return nil
 			}
+			lineEnd = pos - 1
 		}
 		end = start
+	}
+	return nil
+}
+
+// 首读或追加跨越尾窗时，逆向分块找最近一轮开始位置。即使工具输出很大，
+// task_started 早已离开 4 MiB 的指标窗口，也能确定当前任务及其初始模型。
+func (s *session) seekTurn(f *os.File, b *buffers, now time.Time, hydrate bool) error {
+	var model, project, turn string
+	var terminalEnd, pos, after int64
+	var first event
+	var boundary bool
+	err := b.reverseLines(f, s.offset, s.info.Size(), terminalPrefix, func(line []byte, at, next int64) bool {
+		if !bytes.Contains(line, []byte(`"event_msg"`)) &&
+			!bytes.Contains(line, []byte(`"turn_context"`)) {
+			return false
+		}
+		if first.starts() && !terminalPrefix(line) && !bytes.Contains(line, []byte(`"task_started"`)) &&
+			!bytes.Contains(line, []byte(`"turn_started"`)) && !bytes.Contains(line, []byte(`"turn_context"`)) {
+			return false
+		}
+		var e event
+		if !e.decode(line, now) || !e.forThread(s.threadHash) {
+			return false
+		}
+		if first.starts() {
+			// 同一活动轮可能重发 started。其他轮次的终点可能迟到，
+			// 只有不同的起点或本轮上次的终点才足以确认边界。
+			if e.ends() && (e.Payload.Turn == "" || e.Payload.Turn == first.Payload.Turn) ||
+				e.starts() && !e.Time.IsZero() && e.Payload.Turn != first.Payload.Turn {
+				boundary = true
+				return true
+			}
+			if !e.starts() && (e.Type != "turn_context" || e.Payload.Turn != first.Payload.Turn) {
+				return false
+			}
+		}
+		if e.Type == "turn_context" && model == "" {
+			model, turn = displayModel(e.Payload.Model), e.Payload.Turn
+			if e.Payload.CWD != "" {
+				project = displayProject(e.Payload.CWD)
+			}
+		}
+		if e.starts() && !e.Time.IsZero() {
+			first, pos, after = e, at, next
+			return e.Payload.Turn == ""
+		}
+		if !e.ends() {
+			return false
+		}
+		if at < s.info.Size()-maxTail {
+			terminalEnd = next
+		}
+		if !hydrate && s.Status != running && !e.Time.IsZero() && now.Sub(e.Time) >= idleTimeout {
+			s.Status, s.UpdatedAt, s.pending = "", e.Time, e.success()
+			if s.pending {
+				s.Status = finished
+			}
+			s.offset, s.skip = next, false
+			return true
+		}
+		return false
+	})
+	if err != nil {
+		return err
+	}
+	if first.starts() && (boundary || s.Status != running || s.turn == "" || first.Payload.Turn != s.turn) {
+		s.begin(first)
+		s.turnOffset = pos
+		if turn == "" || s.turn == "" || turn == s.turn {
+			s.Model = model
+			if project != "" {
+				s.Project = project
+			}
+		}
+		s.offset, s.skip = after, false
 	}
 	// 收尾后仍可能产生大量工具事件。先读到收尾，不能因最后的指标窗口
 	// 不含终止事件就误将已完成任务当作运行中。

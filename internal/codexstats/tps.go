@@ -20,6 +20,15 @@ type outputCounter struct {
 	known            bool
 }
 
+func (e *event) turnOutput() int64 {
+	p := &e.Payload
+	// 有的构建将整个线程累计量复制给当轮用量。只有可对照且不同才可信。
+	if p.TurnUsage != nil && p.ThreadUsage != nil && counts(p.TurnUsage) != counts(p.ThreadUsage) {
+		return max(0, countOrMissing(p.TurnUsage.Output))
+	}
+	return 0
+}
+
 func (c *outputCounter) observe(u *tokenUsage) {
 	if u == nil || (countOrMissing(u.Input) <= 0 && countOrMissing(u.Output) <= 0 && countOrMissing(u.Total) <= 0) {
 		return
@@ -133,10 +142,7 @@ func (t *turnTPS) observe(e event) {
 	}
 	switch {
 	case e.Type == "token_usage_record":
-		// 有的构建将整个线程累计量复制给当轮用量。只有可对照且不同才可信。
-		if p.TurnUsage != nil && p.ThreadUsage != nil && counts(p.TurnUsage) != counts(p.ThreadUsage) {
-			t.turn = max(t.turn, countOrMissing(p.TurnUsage.Output))
-		}
+		t.turn = max(t.turn, e.turnOutput())
 		if p.Usage != nil {
 			t.response(p.Usage)
 		}
