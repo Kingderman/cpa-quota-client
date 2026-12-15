@@ -41,7 +41,8 @@ func TestHiddenWindowFlow(t *testing.T) {
 	t.Setenv("CODEX_HOME", home)
 	const key = "cum-window-only_synthetic"
 	const base = "/v0/resource/plugins/cpa-usage-manager/"
-	var queries, syncs atomic.Int32
+	var queries, syncs, performanceQueries atomic.Int32
+	releasePerformance := make(chan int, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "GET" || r.Header.Get("Authorization") != "Bearer "+key {
 			t.Error("请求方法或凭据不正确")
@@ -53,6 +54,19 @@ func TestHiddenWindowFlow(t *testing.T) {
 				t.Error("v2 查询不应使用旧版 opt-in 头")
 			}
 			fmt.Fprint(w, `{"quota_version":2,"limits":[{"period":"daily","limit_usd":"2.90","remaining_usd":"1.234567"}]}`)
+		case base + "performance":
+			performanceQueries.Add(1)
+			// 由窗口测试明确放行，验证额度和按钮无需等待这次请求。
+			select {
+			case code := <-releasePerformance:
+				w.WriteHeader(code)
+				if code == http.StatusOK {
+					fmt.Fprint(w, `{"latest":{"output_tokens":1280,"generation_ms":12500,"ttft_ms":680}}`)
+				}
+			case <-r.Context().Done():
+			case <-time.After(5 * time.Second):
+				t.Error("性能测试没有放行")
+			}
 		case base + "prices":
 			if r.Header.Get("X-CPA-Include-Discounts") != "1" || r.Header.Get("X-CPA-Include-Original-Prices") != "1" {
 				t.Error("同步价格时应在同一请求获取当前折扣与原价")
@@ -112,7 +126,7 @@ func TestHiddenWindowFlow(t *testing.T) {
 		}
 	}
 	if visible, _, _ := isWindowVisible.Call(app.hwnd); visible != 0 || app.reader != nil ||
-		app.request.cancel != nil || queries.Load()+syncs.Load() != 0 {
+		app.request.cancel != nil || queries.Load()+syncs.Load()+performanceQueries.Load() != 0 {
 		t.Fatal("初始化不应显示窗口、读取会话或发起请求")
 	}
 	exerciseWindowSessions(t, home, click, func() {
@@ -126,20 +140,24 @@ func TestHiddenWindowFlow(t *testing.T) {
 			t.Fatal("展开时应仅保存一次额度回包，隐藏按钮和原生额度读数")
 		}
 		click(idSessionExpand)
-		if app.expanded || !app.shown(idQuery) || !strings.Contains(readText(app.handles[idQuota], 256), "42.5%") {
+		if app.expanded || !app.shown(idQuery) || !app.enabled(idQuery) || app.performanceRequest.cancel == nil ||
+			!strings.Contains(readText(app.handles[idQuota], 256), "42.5%。此 Key 最近一次请求，正在查询…") {
 			t.Fatal("收起后应恢复原额度和查询按钮")
 		}
+		releasePerformance <- http.StatusOK
+		deliver(false)
 	})
+	const performance = "此 Key 最近一次请求，输出 1,280 Token，速度 102.4 TPS，生成耗时 12.5 s，首字延迟 680 ms。"
 	var savedModes []bool
 	app.saveQuotaAmounts = func(v bool) error { savedModes = append(savedModes, v); return nil }
 	click(idQuotaAmount)
-	if !app.quotaAmounts || readText(app.handles[idQuota], 256) != "今日剩余 $1.234567。" ||
+	if !app.quotaAmounts || readText(app.handles[idQuota], 256) != "今日剩余 $1.234567。"+performance ||
 		!strings.Contains(readText(app.handles[idQuotaAmount], 256), "已选中") {
 		t.Fatal("金额应在同一回包中即时切换，并更新原生读数")
 	}
 	click(idQuotaPercent)
-	if app.quotaAmounts || readText(app.handles[idQuota], 256) != "今日剩余 42.5%。" ||
-		queries.Load() != 1 || len(savedModes) != 2 || !savedModes[0] || savedModes[1] {
+	if app.quotaAmounts || readText(app.handles[idQuota], 256) != "今日剩余 42.5%。"+performance ||
+		queries.Load() != 1 || performanceQueries.Load() != 1 || len(savedModes) != 2 || !savedModes[0] || savedModes[1] {
 		t.Fatal("切换显示不应重新查询，且应保存用户选择")
 	}
 	click(idPrices)
@@ -211,11 +229,54 @@ func TestHiddenWindowFlow(t *testing.T) {
 		t.Fatal("迟到的价格结果不能污染额度")
 	}
 	assertCleared(idPriceRow)
-	if !strings.Contains(readText(app.handles[idQuota], 256), "42.5%") {
+	if !strings.Contains(readText(app.handles[idQuota], 256), "42.5%。"+performance) || performanceQueries.Load() != 1 {
 		t.Fatal("回到概览后应重新显示同一密钥的读数")
 	}
+
+	// 旧回复已经到达，但尚未分发。重试和换 Key 都必须作废它。
+	delayedResult := func() reply {
+		t.Helper()
+		click(idQuery)
+		deliver(false)
+		releasePerformance <- http.StatusOK
+		select {
+		case r := <-app.answers:
+			if r.performance == nil || r.performance.description() != performance {
+				t.Fatal("未收到完整性能回复")
+			}
+			return r
+		case <-time.After(5 * time.Second):
+			t.Fatal("未收到性能回复")
+			return reply{}
+		}
+	}
+	stale := delayedResult()
+	click(idQuery)
+	deliver(false)
+	app.answers <- stale
+	sendMessage.Call(app.hwnd, wmAppResult, 0, 0)
+	if app.performanceRequest.cancel == nil || !strings.Contains(readText(app.handles[idQuota], 256), "正在查询…") {
+		t.Fatal("上次查询的性能回复影响了新查询")
+	}
+	releasePerformance <- http.StatusNotFound
+	deliver(false)
+	if readText(app.handles[idQuota], 256) != "今日剩余 42.5%。此 Key 最近一次请求，服务器未开通性能查询。" {
+		t.Fatal("旧插件应保留额度且不复用过期速度")
+	}
+	stale = delayedResult()
+	app.cfg.APIKey = "invalid"
 	app.clearRemote()
+	app.answers <- stale
+	sendMessage.Call(app.hwnd, wmAppResult, 0, 0)
 	assertCleared(idQuota)
+	click(idQuery)
+	deliver(false)
+	if app.reading.status == "" || app.reading.performance != (performanceReading{}) ||
+		app.performanceRequest.cancel != nil || queries.Load() != 4 || performanceQueries.Load() != 4 {
+		t.Fatal("失败的额度查询不应发起性能查询或保留其他 Key 的读数")
+	}
+	app.cfg.APIKey = key
+	app.clearRemote()
 
 	exerciseCloseSettings(t)
 }

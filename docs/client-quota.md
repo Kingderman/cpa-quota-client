@@ -13,6 +13,18 @@ Windows 版 **CPA 额度助手** 把本机 Codex 会话指标、插件 Key 额�
 
 跟随 ChatGPT 和登录自启均可选。跟随模式会在当前用户的 ChatGPT 进程退出后隐藏窗口，保留后台监听，直到进程重新启动。关闭 ChatGPT 窗口后若其进程仍驻留后台，助手会保持显示。再次双击助手可以恢复独立窗口。
 
+### 最近一次请求的性能
+
+从 v0.1.5 起，点「概览 → 查询额度」，查到额度后可在「可用额度」底部看到「此 Key 最近一次请求」。每次手动查询成功后，客户端只追加一次性能查询。打开程序、切换金额和百分比、浏览本机会话或同步价格时不会查询性能数据。
+
+这一行仅反映服务器上使用**当前 Key** 成功完成的最近一笔请求，包括在其他设备发起的请求。共享额度组的其他 Key 不会混入。上方的 Codex 会话卡与悬浮窗仍按本机日志更新，所以两处速度可能不同。要看新完成的请求，请再点一次「查询额度」。
+
+例如，输出 1,280 Token、生成耗时 12.5 秒、首字延迟 680 毫秒时，客户端用 1,280 ÷ 12.5 算出 **102.4 TPS**。生成耗时已经扣除等待首字的时间，首字延迟单列，不参与除法。
+
+- 「暂无成功请求」表示当前 Key 没有可用的成功记录。
+- 「—」表示该项缺少可靠数据。例如非流式请求可能只有输出 Token 数，客户端不会拿总耗时估算 TPS。
+- 「服务器未开通性能查询」或「暂时无法获取性能数据」只影响这一行。无需等待性能查询即可查看额度或重新查询。
+
 ### 检查更新与恢复
 
 从 v0.1.4 起，在「设置」底部的「更新源」选择 **GitHub**（默认）或 **Gitee（国内）**，然后点「检查更新」。也可以右键点击托盘图标或悬浮窗，选择「检查更新」。更新源点选即保存，重启后仍生效，保存位置为 `%LOCALAPPDATA%\CPAQuotaPanel\update-source`。如果正在编辑连接信息等其他设置，请先保存这些设置。
@@ -129,7 +141,7 @@ Windows 版 **CPA 额度助手** 把本机 Codex 会话指标、插件 Key 额�
 ```powershell
 go mod download
 go test ./...
-.\scripts\build-client.ps1 -Version '0.1.4'
+.\scripts\build-client.ps1 -Version '0.1.5'
 ```
 
 程序只接受内置的 GitHub 仓库 `Kingderman/cpa-quota-client` 和 Gitee 仓库 `thomas-zhong/cpa-quota-client`，不能输入任意更新 URL。
@@ -145,17 +157,17 @@ go build -trimpath -buildvcs=false -ldflags '-H=windowsgui -s -w' -o build/cpa-q
 
 #### 发布到 GitHub
 
-脚本只构建，不创建标签、上传文件或修改线上版本。以 0.1.4 为例：确认工作区干净、测试和构建成功，且远端 `v0.1.4` 已指向本次构建的提交后，维护者可运行：
+脚本只构建，不创建标签、上传文件或修改线上版本。确认工作区干净、测试和构建成功，且远端 `v0.1.5` 已指向本次构建的提交后，维护者可用下列命令创建发布草稿。
 
 ```powershell
-gh release create v0.1.4 .\build\cpa-quota-client-windows-amd64.zip .\build\SHA256SUMS.txt --verify-tag --draft --generate-notes
+gh release create v0.1.5 .\build\cpa-quota-client-windows-amd64.zip .\build\SHA256SUMS.txt --verify-tag --draft --generate-notes
 ```
 
-保持 ZIP 名称和根目录的 `cpa-quota-client.exe` 不变，勿套文件夹或重新压缩。`SHA256SUMS.txt` 是与 ZIP 并列的人工核验文件。在草稿确认标签和资产摘要后，运行 `gh release edit v0.1.4 --draft=false --latest --verify-tag` 发布。再核对 [GitHub 最新版元数据](https://api.github.com/repos/Kingderman/cpa-quota-client/releases/latest) 中 `tag_name` 和该 ZIP 的 `assets[].digest`：必须是 `sha256:` 加上与本地校验文件一致的 64 位十六进制摘要。缺失时客户端拒绝安装，不会改用文本校验文件。只提交源码、发布草稿或预发行版都不会触发更新。
+保持 ZIP 名称和根目录的 `cpa-quota-client.exe` 不变，勿套文件夹或重新压缩。`SHA256SUMS.txt` 是与 ZIP 并列的人工核验文件。在草稿确认标签和资产摘要后，运行 `gh release edit v0.1.5 --draft=false --latest --verify-tag` 发布。再核对 [GitHub 最新版元数据](https://api.github.com/repos/Kingderman/cpa-quota-client/releases/latest) 中 `tag_name` 和该 ZIP 的 `assets[].digest`：必须是 `sha256:` 加上与本地校验文件一致的 64 位十六进制摘要。缺失时客户端拒绝安装，不会改用文本校验文件。只提交源码、发布草稿或预发行版都不会触发更新。
 
 #### 发布到 Gitee
 
-1. 同步同一个提交和正式标签（例如 `v0.1.4`）到公开 Gitee 仓库 `thomas-zhong/cpa-quota-client`。仅导入 Git 仓库不会复制 GitHub Releases 附件。
+1. 同步同一个提交和正式标签（例如 `v0.1.5`）到公开 Gitee 仓库 `thomas-zhong/cpa-quota-client`。仅导入 Git 仓库不会复制 GitHub Releases 附件。
 2. 在「发行版」中基于该标签新建正式版，上传**同一次构建**的 `cpa-quota-client-windows-amd64.zip` 和 `SHA256SUMS.txt`。不要二次打包、更名或把它们只放在源码分支里。
 3. 匿名访问 `https://gitee.com/api/v5/repos/thomas-zhong/cpa-quota-client/releases/latest`，核对 `tag_name`、`prerelease: false` 和两个同标签的附件地址。通过附件地址重新下载，确认两站 ZIP 的 SHA-256 完全相同。若 Gitee 尚未开放匿名访问、只同步了源码、下载要求登录或文件不匹配，该来源无法完成更新。
 
@@ -183,6 +195,26 @@ try {
 `GET /v0/resource/plugins/cpa-usage-manager/quota`
 
 使用当前用户的有效插件 `Authorization: Bearer cum-…`，同时发送 `Accept: application/json` 与 `Cache-Control: no-store`。不带查询参数或旧版金额请求头，不访问管理接口，不随重定向转发 Key。切换显示选项不会查询服务器。
+
+### 可选的性能接口
+
+`GET /v0/resource/plugins/cpa-usage-manager/performance`
+
+沿用上述认证和请求头，不传目标 Key 或其他查询参数。HTTP 200 时，没有可用记录返回 `{"latest":null}`。有记录时，响应仅包含同一笔请求的三个字段。
+
+```json
+{
+  "latest": {
+    "output_tokens": 1280,
+    "generation_ms": 12500,
+    "ttft_ms": 680
+  }
+}
+```
+
+三个字段均须出现，类型为非负 64 位有符号整数或 `null`。未知值用 `null`，实测为零的值保留为 0。`generation_ms` 与 `ttft_ms` 的单位都是毫秒。客户端用 `output_tokens × 1000 ÷ generation_ms` 计算 TPS，四舍五入到一位小数。正值小于 0.1 时显示 `<0.1`。缺少输出量或生成耗时、任一为零或速度超过 3,000 TPS 时，速度显示「—」。
+
+HTTP 404 表示服务器未开通此项。其他失败、超时或格式错误只使本次性能读数不可用。客户端不会自动轮询、展示上一次的速度或把这些读数写入本机会话历史。
 
 ### v2 金额快照
 

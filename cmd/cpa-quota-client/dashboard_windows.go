@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 
 	"github.com/Kingderman/cpa-quota-client/internal/codexstats"
@@ -390,11 +391,16 @@ func (c *canvas) sparkline(b rect, samples []float64) {
 func (c *canvas) drawQuota() {
 	c.box(controls[idQuota].bounds, 0, white)
 	rows, status := c.reading.displayed(c.quotaAmounts)
+	if c.request.cancel == nil {
+		c.drawPerformance(c.reading.performance)
+	}
 	switch {
 	case c.request.cancel != nil:
 		c.empty(432, "正在查询额度", "连接 CPA 服务器，等待最新读数。", false)
 	case status == panelNoMonetary:
-		c.empty(432, panelNoMonetary, "当前 Key 没有金额上限，仍可能受 Token、请求次数或并发限制。", false)
+		c.empty(405, panelNoMonetary, "当前 Key 没有金额上限，仍可能受 Token、请求次数或并发限制。", false)
+	case status == panelUpgrade:
+		c.empty(405, "暂时无法显示额度", status, true)
 	case status != "":
 		c.empty(432, "暂时无法显示额度", status, true)
 	case !c.configured():
@@ -402,15 +408,49 @@ func (c *canvas) drawQuota() {
 	case len(rows) == 0:
 		c.empty(432, "尚未查询额度", "点击「查询额度」，查看当前 Key 的可用额度。", false)
 	case c.reading.metered():
-		c.text(rect{53, 379, 680, 26}, "当前 Key 未设限额", 15, subtle, left)
-		c.text(rect{53, 413, 121, 52}, "累计花费", -19, body, left)
-		c.number(rect{167, 408, 593, 58}, rows[0].Value, -36, ink, left)
-		c.text(rect{53, 469, 697, 23}, "仅含已结算金额，单位为美元。", 13, subtle, left)
+		c.text(rect{53, 369, 697, 26}, "当前 Key 未设限额  ·  仅含已结算金额，单位为美元。", 14, subtle, left)
+		c.text(rect{53, 402, 121, 52}, "累计花费", -19, body, left)
+		c.number(rect{167, 397, 593, 58}, rows[0].Value, -36, ink, left)
 	default:
 		for i, row := range rows {
 			c.drawQuotaRow(i, len(rows), row.Label, row.Value)
 		}
 	}
+}
+
+func (c *canvas) drawPerformance(p performanceReading) {
+	if p == (performanceReading{}) {
+		return
+	}
+	c.box(rect{50, 471, 744, 1}, 0, pale)
+	c.text(rect{50, 475, 142, 37}, performanceTitle+"请求", 14, body, left)
+	c.box(rect{197, 485, 1, 17}, 0, border)
+	if p.status != "" {
+		c.text(rect{216, 475, 578, 37}, p.status, 14, subtle, left)
+		return
+	}
+	c.number(rect{216, 475, 106, 37}, p.tps+" TPS", -16, blueText, left)
+	c.text(rect{330, 475, 35, 37}, "输出", 14, body, left)
+	c.performanceValue(rect{367, 475, 129, 37}, p.output+" Token")
+	c.text(rect{502, 475, 35, 37}, "生成", 14, body, left)
+	c.performanceValue(rect{539, 475, 88, 37}, p.generation)
+	c.text(rect{635, 475, 65, 37}, "首字延迟", 14, body, left)
+	c.performanceValue(rect{700, 475, 94, 37}, p.ttft)
+}
+
+func (c *canvas) performanceValue(b rect, value string) {
+	size := 14
+	for size > 12 && c.widthOf(value, -size, true) > b.w {
+		size--
+	}
+	// 极长读数优先保留数量级和单位。辅助功能名称始终包含完整原值。
+	if c.widthOf(value, -size, true) > b.w {
+		number, unit, _ := strings.Cut(value, " ")
+		if n, err := strconv.ParseFloat(strings.ReplaceAll(number, ",", ""), 64); err == nil {
+			value = fmt.Sprintf("%.3g %s", n, unit)
+		}
+	}
+	c.number(b, value, -size, ink, left)
 }
 
 func (c *canvas) drawQuotaRow(i, count int, label, value string) {
@@ -428,7 +468,7 @@ func (c *canvas) drawQuotaRow(i, count int, label, value string) {
 		c.text(rect{53, 390, 250, 43}, label, -20, ink, left)
 		c.drawQuotaValue(rect{306, 383, 485, 56}, value, 32, -19, tone)
 		if hasRatio {
-			c.bar(rect{53, 453, 738, 12}, p, tone)
+			c.bar(rect{53, 444, 738, 12}, p, tone)
 		}
 		return
 	}

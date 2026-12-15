@@ -84,14 +84,14 @@ func (HTTPPriceProvider) Fetch(ctx context.Context, serverURL, apiKey string) ([
 	return decodePrices(data, apiKey)
 }
 
-func expectPriceToken(d *json.Decoder, want json.Token) bool {
+func expectJSONToken(d *json.Decoder, want json.Token) bool {
 	got, err := d.Token()
 	return err == nil && got == want
 }
 
 func decodePrices(data []byte, apiKey string) ([]Price, error) {
 	d := json.NewDecoder(bytes.NewReader(data))
-	if !expectPriceToken(d, json.Delim('{')) || !expectPriceToken(d, "items") || !expectPriceToken(d, json.Delim('[')) {
+	if !expectJSONToken(d, json.Delim('{')) || !expectJSONToken(d, "items") || !expectJSONToken(d, json.Delim('[')) {
 		return nil, errPricesReply
 	}
 	prices := make([]Price, 0)
@@ -115,7 +115,7 @@ func decodePrices(data []byte, apiKey string) ([]Price, error) {
 		seen[id] = true
 		prices = append(prices, rows...)
 	}
-	if !expectPriceToken(d, json.Delim(']')) || !expectPriceToken(d, json.Delim('}')) {
+	if !expectJSONToken(d, json.Delim(']')) || !expectJSONToken(d, json.Delim('}')) {
 		return nil, errPricesReply
 	}
 	if _, err := d.Token(); err != io.EOF {
@@ -125,7 +125,7 @@ func decodePrices(data []byte, apiKey string) ([]Price, error) {
 }
 
 func readPrice(d *json.Decoder) ([]Price, error) {
-	if !expectPriceToken(d, json.Delim('{')) {
+	if !expectJSONToken(d, json.Delim('{')) {
 		return nil, errPricesReply
 	}
 	// JSON null 不会改写 int64。用负数哨兵保留“缺价”语义，只有显式的 0 才代表免费。
@@ -183,7 +183,7 @@ func readPrice(d *json.Decoder) ([]Price, error) {
 			delete(fields, name) // 同名字段不能覆盖前一个价格。
 		}
 	}
-	if len(fields) != 0 || !expectPriceToken(d, json.Delim('}')) ||
+	if len(fields) != 0 || !expectJSONToken(d, json.Delim('}')) ||
 		!priceModel.MatchString(p.Model) || strings.TrimSpace(p.Model) != p.Model ||
 		(p.Currency != "USD" && p.Currency != "CNY") ||
 		min(p.InputMicro, p.OutputMicro, p.CacheReadMicro, p.CacheCreationMicro) < 0 {

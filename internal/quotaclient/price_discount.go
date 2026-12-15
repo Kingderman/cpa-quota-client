@@ -17,7 +17,7 @@ type PriceDiscount struct {
 }
 
 func readPriceDiscount(d *json.Decoder) (*PriceDiscount, error) {
-	if !expectPriceToken(d, json.Delim('{')) {
+	if !expectJSONToken(d, json.Delim('{')) {
 		return nil, errPricesReply
 	}
 	// 0 为有效折扣，不能把 null 或缺字段解作 0。
@@ -32,7 +32,7 @@ func readPriceDiscount(d *json.Decoder) (*PriceDiscount, error) {
 		}
 		delete(fields, name)
 	}
-	if len(fields) != 0 || !expectPriceToken(d, json.Delim('}')) || rate.product() < 0 {
+	if len(fields) != 0 || !expectJSONToken(d, json.Delim('}')) || rate.product() < 0 {
 		return nil, errPricesReply
 	}
 	return rate, nil

@@ -290,7 +290,11 @@ func (a *desktop) label(id int) string {
 			return "正在查询额度"
 		}
 		rows, status := a.reading.displayed(a.quotaAmounts)
+		performance := a.reading.performance.description()
 		if status != "" {
+			if performance != "" {
+				return strings.TrimSuffix(status, "。") + "。" + performance
+			}
 			return status
 		}
 		if len(rows) == 0 {
@@ -300,7 +304,7 @@ func (a *desktop) label(id int) string {
 		for _, row := range rows {
 			fmt.Fprintf(&b, "%s %s。", row.Label, row.Value)
 		}
-		return b.String()
+		return b.String() + performance
 	case id >= idStats && id <= idCache:
 		if item, ok := a.detail(); ok {
 			m := metrics(item.Snapshot)[id-idStats]

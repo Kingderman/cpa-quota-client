@@ -35,6 +35,7 @@ type rect struct{ x, y, w, h int }
 type panelReading struct {
 	rows            []quotaclient.Row
 	amountRows      []quotaclient.Row
+	performance     performanceReading
 	status          string
 	updated         time.Time
 	monetaryPercent bool
@@ -91,8 +92,8 @@ func quotaCell(i, count int) rect {
 		cols = 2
 	}
 	lines := (count + cols - 1) / cols
-	h := 144 / lines
-	return rect{50 + i%cols*388, 366 + (i/cols)*h, 744/cols - (cols-1)*16, h}
+	h := 108 / lines // 底部留给当前 Key 的最近一次请求。
+	return rect{50 + i%cols*388, 360 + (i/cols)*h, 744/cols - (cols-1)*16, h}
 }
 
 func quotaRowBoxes(i, count, amountWidth int) (label, bar, value rect) {
@@ -345,8 +346,8 @@ func fitDPI(dpi, width, height int) int {
 	return max(1, min(dpi, width*96/pageWidth, height*96/pageHeight))
 }
 
-// queryGate 只在 GUI 消息线程访问。每个真正的点击至多发一个请求；
-// 切页、编辑配置、ChatGPT 退出时取消它，迟到的结果不能覆写新会话。
+// queryGate 只在 GUI 消息线程访问，每个通道至多有一个请求。
+// 切页、编辑配置、ChatGPT 退出时取消，迟到的结果不能覆写新会话。
 type queryGate struct {
 	id     uint64
 	cancel context.CancelFunc

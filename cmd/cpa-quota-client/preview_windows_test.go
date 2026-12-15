@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -43,6 +44,9 @@ func TestDesktopPreviews(t *testing.T) {
 		a.reading = panelReading{rows: []quotaclient.Row{
 			{Label: "5 小时剩余", Value: "73.6%"}, {Label: "今日剩余", Value: "58.2%"}, {Label: "本周剩余", Value: "84.9%"}, {Label: "本月剩余", Value: "28.5%"}, {Label: "总额度剩余", Value: "42.0%"}, {Label: "并发剩余", Value: "100%"},
 		}, updated: now}
+		a.reading.performance = newPerformanceReading(&quotaclient.Performance{
+			OutputTokens: new(int64(1280)), GenerationMS: new(int64(12500)), TTFTMS: new(int64(680)),
+		}, nil)
 		a.preview(t, dir, "overview")
 		a.float = floatWindow{hwnd: 1, shown: true} // 仅合成开关外观，不创建任何窗口。
 		a.preview(t, dir, "float-on")
@@ -77,7 +81,14 @@ func TestDesktopPreviews(t *testing.T) {
 		extreme.ContextWindow = extreme.ContextUsed
 		extreme.Input = extreme.Cached
 		a.setSessions([]codexstats.Session{extreme}, "运行中", nil)
+		a.reading.performance = newPerformanceReading(&quotaclient.Performance{
+			OutputTokens: new(int64(math.MaxInt64)), GenerationMS: new(int64(math.MaxInt64)), TTFTMS: new(int64(math.MaxInt64)),
+		}, nil)
 		a.preview(t, dir, "extreme")
+		a.reading = panelReading{status: panelNoMonetary, updated: now, performance: newPerformanceReading(nil, nil)}
+		a.preview(t, dir, "no-history")
+		a.reading.performance = newPerformanceReading(&quotaclient.Performance{OutputTokens: new(int64(240))}, nil)
+		a.preview(t, dir, "partial")
 		a.reading = panelReading{status: "服务器拒绝了此密钥（HTTP 401），请检查密钥和服务器地址"}
 		a.preview(t, dir, "error")
 		a.page = prices

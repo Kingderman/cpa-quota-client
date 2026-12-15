@@ -25,7 +25,7 @@ function Resolve-QuotaClientVersion([string]$Project, [string]$Requested) {
         $Requested = $stable[0].Substring(1)
     }
     if ($Requested -cnotmatch $pattern) {
-        throw '版本须为 2 至 4 段十进制数字，不带 v、前导零或预发布后缀，例如 -Version 0.1.4。'
+        throw '版本须为 2 至 4 段十进制数字，不带 v、前导零或预发布后缀，例如 -Version 0.1.5。'
     }
     foreach ($field in $Requested.Split('.')) {
         if ([int]$field -gt 65535) { throw '每段版本号须在 0 至 65535 之间。' }

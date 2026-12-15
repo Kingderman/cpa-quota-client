@@ -22,13 +22,13 @@ type priceTier struct {
 // 阶梯与基础报价使用相同的严格解码策略。拒绝重复、未定义、缺失或无效的字段，
 // 不允许把损坏的阶梯解释成统一报价。空数组也返回非 nil 切片，便于检测重复键。
 func readPriceTiers(d *json.Decoder) ([]priceTier, error) {
-	if !expectPriceToken(d, json.Delim('[')) {
+	if !expectJSONToken(d, json.Delim('[')) {
 		return nil, errPricesReply
 	}
 	tiers := make([]priceTier, 0)
 	var previous int64
 	for d.More() {
-		if len(tiers) >= maxPriceTiers || !expectPriceToken(d, json.Delim('{')) {
+		if len(tiers) >= maxPriceTiers || !expectJSONToken(d, json.Delim('{')) {
 			return nil, errPricesReply
 		}
 		var t priceTier
@@ -46,7 +46,7 @@ func readPriceTiers(d *json.Decoder) ([]priceTier, error) {
 			}
 			delete(fields, name)
 		}
-		if len(fields) != 0 || !expectPriceToken(d, json.Delim('}')) ||
+		if len(fields) != 0 || !expectJSONToken(d, json.Delim('}')) ||
 			t.threshold <= previous || t.threshold > maxThreshold ||
 			max(t.input, t.output, t.read, t.creation) > maxMultiplier {
 			return nil, errPricesReply
@@ -54,7 +54,7 @@ func readPriceTiers(d *json.Decoder) ([]priceTier, error) {
 		tiers = append(tiers, t)
 		previous = t.threshold
 	}
-	if !expectPriceToken(d, json.Delim(']')) {
+	if !expectJSONToken(d, json.Delim(']')) {
 		return nil, errPricesReply
 	}
 	return tiers, nil

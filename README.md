@@ -1,6 +1,6 @@
 # CPA 额度助手
 
-Windows x64 原生桌面客户端。打开就能查看本机 Codex 各个会话的上下文占用、输出速度和缓存命中率。配置兼容的 CPA 服务后，还可以查询当前插件 Key 的剩余额度。
+Windows x64 原生桌面客户端。打开就能查看本机 Codex 各个会话的上下文占用、输出速度和缓存命中率。配置兼容的 CPA 服务后，还可以查询当前插件 Key 的剩余额度和最近一次成功请求的性能。
 
 **[下载 Windows x64 便携版](https://github.com/Kingderman/cpa-quota-client/releases/latest/download/cpa-quota-client-windows-amd64.zip)** · [版本与校验文件](https://github.com/Kingderman/cpa-quota-client/releases/latest) · [使用指南](docs/client-quota.md) · [价目表接口](docs/client-prices.md)
 
@@ -14,7 +14,8 @@ Windows x64 原生桌面客户端。打开就能查看本机 Codex 各个会话�
 2. 多个主会话运行时，点击一行选择任务，再点指标卡查看详情。
 3. 要查询额度，在「设置」中填写 CPA 基础地址和 `cum-` 开头的插件 Key，保存后点击「查询额度」。不要填写服务器管理密钥。
 4. 在「可用额度」选择「百分比」或「金额」。新版使用同次响应的金额上限和余额在本地计算百分比；连接旧服务端时仍可显示它实际提供的数据。
-5. 点击「打开悬浮窗」或右键点击托盘图标。拖动仪表外圈可调整位置，客户端会记住开关和位置。
+5. 从 v0.1.5 起，每次查到额度后，「可用额度」底部会另行查询当前 Key 最近一次成功请求的输出 Token 数、生成耗时和首字延迟，在本机计算 TPS。再次点击「查询额度」即可刷新。[了解计算方法与缺失值](docs/client-quota.md#最近一次请求的性能)
+6. 点击「打开悬浮窗」或右键点击托盘图标。拖动仪表外圈可调整位置，客户端会记住开关和位置。悬浮窗和上方会话卡继续显示本机 Codex 数据。
 
 ## 更新客户端
 
@@ -36,7 +37,7 @@ Windows x64 原生桌面客户端。打开就能查看本机 Codex 各个会话�
 
 - **本机会话**。客户端读取 `%CODEX_HOME%\sessions`，默认使用 `%USERPROFILE%\.codex\sessions`。仅统计主会话，部分上下文分类根据可见内容估算。缺少计时或用量时显示「—」。
 - **历史曲线**。在最近 20 或 60 个样本间切换，悬停查看时间和数值，单击锁定数据点。速度统计包括平均值、峰值和谷值。
-- **额度与价格**。只有手动查询或同步时才会联系配置的 CPA 服务器，不上传本机会话内容。额度查询需服务器提供 `/quota` 资源。统一、整笔及分段价格需服务器另行提供 `/prices` 资源。
+- **额度、性能与价格**。只有手动查询或同步时才会联系配置的 CPA 服务器，不上传本机会话内容。额度查询使用 `/quota`，性能查询使用 `/performance`，价目表使用 `/prices`。旧服务器缺少性能接口时仍能查看额度。
 - **本地设置**。选择记住 Key 时，客户端使用当前 Windows 用户的 DPAPI 加密保存地址和密钥。请勿将密钥、设置文件或真实会话日志上传到公开仓库或 Issue。
 
 <details>
@@ -58,12 +59,12 @@ Windows x64 原生桌面客户端。打开就能查看本机 Codex 各个会话�
 
 ## 从源码构建
 
-在 Windows x64 上使用 Go 1.26+ 和 PowerShell 5.1+。构建正式版需要将 MinGW 的 `windres.exe` 加入 PATH。下面以 0.1.4 为例：
+在 Windows x64 上使用 Go 1.26+ 和 PowerShell 5.1+。构建正式版需要将 MinGW 的 `windres.exe` 加入 PATH。下面的命令构建 v0.1.5。
 
 ```powershell
 go mod download
 go test ./...
-.\scripts\build-client.ps1 -Version '0.1.4'
+.\scripts\build-client.ps1 -Version '0.1.5'
 ```
 
 脚本生成 `build/cpa-quota-client-windows-amd64.zip` 和 `build/SHA256SUMS.txt`，不自动发布。省略 `-Version` 时只识别当前提交上的正式版本标签；无标签则生成不支持更新的开发版。详见[构建与发布](docs/client-quota.md#从源码构建)及[本机验证指南](docs/client-quota.md#在本机验证界面)。

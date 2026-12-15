@@ -34,7 +34,7 @@ func readOriginalPrice(d *json.Decoder) (*OriginalPrice, error) {
 		}
 		delete(fields, name)
 	}
-	if len(fields) != 0 || !expectPriceToken(d, json.Delim('}')) {
+	if len(fields) != 0 || !expectJSONToken(d, json.Delim('}')) {
 		return nil, errPricesReply
 	}
 	return p, nil

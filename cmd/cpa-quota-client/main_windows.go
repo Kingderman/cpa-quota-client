@@ -30,10 +30,19 @@ const (
 )
 
 type reply struct {
-	id    uint64
-	data  quotaclient.Result
-	items []quotaclient.Price
-	err   error
+	id          uint64
+	data        quotaclient.Result
+	items       []quotaclient.Price
+	performance *performanceReading
+	err         error
+}
+
+func (r reply) post(hwnd uintptr, answers chan<- reply, done <-chan struct{}) {
+	select {
+	case answers <- r:
+		postMessage.Call(hwnd, wmAppResult, 0, 0)
+	case <-done:
+	}
 }
 
 // 除只用于投递的通道和一次只在一个后台任务中使用的 Reader，窗口状态均由消息线程独占。
@@ -64,9 +73,9 @@ type desktop struct {
 	closeDraft                              closeChoice
 	settingsIO                              settingsIO
 
-	request queryGate
-	answers chan reply
-	reader  *codexstats.Reader
+	request, performanceRequest queryGate
+	answers                     chan reply
+	reader                      *codexstats.Reader
 	sessionBoard
 	tray         trayState
 	float        floatWindow
@@ -354,7 +363,7 @@ func windowProc(h uintptr, m uint32, w, l uintptr) uintptr {
 		a.stopMetricMotion()
 		a.stopPriceMotion()
 		a.disposeTray()
-		a.request.invalidate()
+		a.cancelRequests()
 		close(a.done)
 		killTimer.Call(h, followTimer)
 		killTimer.Call(h, statsTimer)
@@ -536,7 +545,7 @@ func (a *desktop) changePage(next page, hint string) {
 		return
 	}
 	a.stopMetricMotion()
-	a.request.invalidate()
+	a.cancelRequests()
 	a.loading = true
 	prev := a.page
 	if prev == prices {
@@ -637,10 +646,18 @@ func (a *desktop) note(text string) {
 	invalidate(a.hwnd)
 }
 
+func (a *desktop) cancelRequests() {
+	a.request.invalidate()
+	if a.performanceRequest.cancel != nil {
+		a.performanceRequest.invalidate()
+		a.reading.performance = performanceReading{}
+	}
+}
+
 func (a *desktop) clearRemote() {
 	a.stopMetricMotion()
 	a.stopPriceMotion()
-	a.request.invalidate()
+	a.cancelRequests()
 	a.reading = panelReading{}
 	a.catalog = catalog{}
 	setText(a.handles[idFilter], "")
@@ -666,6 +683,10 @@ func (a *desktop) fetch() {
 	if !ok {
 		return
 	}
+	if a.page == overview {
+		a.performanceRequest.invalidate()
+		a.reading.performance = performanceReading{}
+	}
 	a.refresh()
 	cfg, hwnd, mode, provider := a.cfg, a.hwnd, a.page, a.provider
 	answers, done := a.answers, a.done
@@ -676,11 +697,22 @@ func (a *desktop) fetch() {
 		} else {
 			r.data, r.err = quotaclient.Query(ctx, cfg.ServerURL, cfg.APIKey)
 		}
-		select {
-		case answers <- r:
-			postMessage.Call(hwnd, wmAppResult, 0, 0)
-		case <-done:
-		}
+		r.post(hwnd, answers, done)
+	}()
+}
+
+// 额度成功后才追加一次可选查询。独立取消和接收，慢响应不会禁用查询按钮。
+func (a *desktop) fetchPerformance() {
+	ctx, id, ok := a.performanceRequest.begin()
+	if !ok {
+		return
+	}
+	a.reading.performance = performanceReading{status: "正在查询…"}
+	cfg, hwnd, answers, done := a.cfg, a.hwnd, a.answers, a.done
+	go func() {
+		p, err := quotaclient.QueryPerformance(ctx, cfg.ServerURL, cfg.APIKey)
+		reading := newPerformanceReading(p, err)
+		reply{id: id, performance: &reading}.post(hwnd, answers, done)
 	}()
 }
 
@@ -689,6 +721,15 @@ func (a *desktop) collect() {
 		select {
 		case r := <-a.answers:
 			// 切页、编辑、隐藏时令原请求失效。旧回复不影响新会话或新的同步请求。
+			if r.performance != nil {
+				if a.performanceRequest.finish(r.id) {
+					a.reading.performance = *r.performance
+					if a.shown(idQuota) {
+						a.updateControl(idQuota)
+					}
+				}
+				continue
+			}
 			if !a.request.finish(r.id) {
 				continue
 			}
@@ -701,6 +742,9 @@ func (a *desktop) collect() {
 				a.filterCatalog()
 			} else {
 				a.reading = quotaResultReading(r.data, r.err)
+				if r.err == nil {
+					a.fetchPerformance()
+				}
 			}
 			a.refresh()
 		default:

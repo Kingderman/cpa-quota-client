@@ -360,7 +360,7 @@ func (a *desktop) requestClose() {
 	switch choice {
 	case closeToTray:
 		t.hidden = true
-		a.request.invalidate()
+		a.cancelRequests()
 		showWindow.Call(a.hwnd, swHide)
 		if !a.floatVisible() {
 			a.epoch++

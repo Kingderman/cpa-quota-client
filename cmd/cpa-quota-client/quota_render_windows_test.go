@@ -27,6 +27,9 @@ func TestQuotaSwitchOnlyChangesValuePixels(t *testing.T) {
 		a.cfg = quotaclient.Settings{ServerURL: "https://cpa.example.com", APIKey: "synthetic"}
 		for _, n := range []int{1, 3, 4} {
 			a.reading = quotaResultReading(quotaclient.Result{QuotaVersion: 2, Limits: limits[:n]}, nil)
+			a.reading.performance = newPerformanceReading(&quotaclient.Performance{
+				OutputTokens: new(int64(1280)), GenerationMS: new(int64(12500)), TTFTMS: new(int64(680)),
+			}, nil)
 			render := func(amounts bool) (*image.RGBA, []image.Rectangle) {
 				a.quotaAmounts = amounts
 				c := a.newCanvas(controls[idQuota].bounds)

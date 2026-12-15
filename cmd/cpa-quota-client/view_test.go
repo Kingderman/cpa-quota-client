@@ -13,7 +13,7 @@ func TestQuotaLayout(t *testing.T) {
 	for n := 1; n <= 6; n++ {
 		for i := 0; i < n; i++ {
 			a := quotaCell(i, n)
-			if a.x < 50 || a.x+a.w > 794 || a.y < 360 || a.y+a.h > 520 || a.h < 48 || a.w < 350 {
+			if a.x < 50 || a.x+a.w > 794 || a.y < 360 || a.y+a.h > 468 || a.h < 36 || a.w < 350 {
 				t.Fatalf("第 %d/%d 档移出显示区：%+v", i, n, a)
 			}
 			for j := 0; j < i; j++ {
