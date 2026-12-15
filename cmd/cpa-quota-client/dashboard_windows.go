@@ -15,7 +15,7 @@ func (c *canvas) drawPage() {
 		return
 	}
 	c.box(rect{0, 0, pageWidth, pageHeight}, 0, white)
-	if c.page != overview {
+	if c.page != overview || c.inspect == nil {
 		c.appMark(41, 34)
 		c.text(rect{66, 13, 210, 42}, title, -titleSize, ink, left)
 	}
@@ -26,19 +26,20 @@ func (c *canvas) drawPage() {
 			c.drawMetricPage()
 			return
 		}
+		if !c.fullList() {
+			c.drawAccount()
+		}
 		if c.listing() {
+			if c.tableTop() > 69 {
+				c.box(rect{32, c.tableTop(), 780, 1}, 0, pale)
+			}
 			c.drawSessionTable()
 		} else {
-			c.box(rect{32, 225, 780, 1}, 0, pale)
-		}
-		if !c.fullList() {
-			c.box(rect{32, 292, 780, 1}, 0, pale)
-			c.balanceRow()
+			c.box(rect{32, 394, 780, 1}, 0, pale)
+			c.text(rect{32, 404, 215, 36}, "本机会话", -15, ink, left)
 		}
 		if c.hint != "" {
-			c.text(rect{32, 515, 470, 34}, c.hint, captionSize, blueText, left)
-		} else if !c.fullList() && !c.reading.updated.IsZero() {
-			c.text(rect{32, 515, 470, 34}, "上次查询  "+sampleTime(c.reading.updated), captionSize, subtle, left)
+			c.text(rect{32, 548, 780, 18}, c.hint, captionSize, blueText, left)
 		}
 	case prices:
 		c.drawPrices()
@@ -77,7 +78,7 @@ func (c *canvas) drawControl(id int, pressed, focused bool) {
 		if c.mini() {
 			c.miniQuota(b)
 		} else {
-			c.drawQuota()
+			c.drawQuota(b)
 		}
 	case id == idBankedStatus:
 		c.drawBankedResetStatus(b)
@@ -212,38 +213,29 @@ func (c *canvas) drawMetricCard(id int, b rect, hot bool) {
 		return
 	}
 	c.box(b, 0, white)
-	item, ok := c.currentTask()
+	item, _ := c.currentTask()
 	m := metrics(item.Snapshot)[id-idStats]
 	if hot {
 		c.box(b, controlRadius, backdrop)
 	}
+	y := b.y + b.h/2
 	if id == idCache {
-		c.text(rect{32, b.y, 110, b.h}, m.title, 16, body, left)
-		if m.unit != "" {
-			c.number(rect{148, b.y, 398, b.h}, strings.TrimPrefix(m.caption, "命中 "), labelSize, subtle, left)
+		c.text(rect{b.x + 14, b.y, 96, b.h}, m.title, labelSize, body, left)
+		c.number(rect{b.x + 106, b.y, 74, b.h}, m.value+m.unit, -16, ink, right)
+	} else {
+		x := b.x + 14
+		if c.fast.card {
+			c.icon("priorityBolt", b.x+29, y, fastBlue)
+			x += 29
 		}
-		c.number(rect{565, b.y, 198, b.h}, m.value+m.unit, -24, ink, right)
-		c.icon("right", 800, b.y+b.h/2, subtle)
-		return
+		c.text(rect{x, b.y, 69, b.h}, "输出速度", labelSize, body, left)
+		if len(item.History) > 0 {
+			c.sparkline(rect{b.x + 119, y - 9, 58, 18}, item.History, c.fast.card)
+		}
+		v := m.value + m.unit
+		c.number(rect{b.x + 186, b.y, 88, b.h}, v, c.fitNumber(v, -16, 87), ink, right)
 	}
-	x, y := b.x+16, b.y+30
-	if c.fast.card {
-		c.icon("priorityBolt", b.x+29, y, fastBlue)
-		x += 30
-	}
-	c.text(rect{x, y - 15, 125, 30}, "输出速度", 16, body, left)
-	size := c.fitNumber(m.value, -52, 230)
-	w := c.widthOf(m.value, size, true)
-	c.number(rect{30, b.y + 38, w + 4, 64}, m.value, size, ink, left)
-	c.number(rect{39 + w, b.y + 57, 66, 40}, m.unit, 18, body, left)
-	status := m.caption
-	if ok && item.Model != "" {
-		status = item.Model + "  ·  " + status
-	}
-	c.text(rect{32, b.y + 104, 322, 26}, status, labelSize, subtle, left)
-	if len(item.History) > 0 {
-		c.sparkline(rect{368, b.y + 31, 428, 79}, item.History, c.fast.card)
-	}
+	c.icon("right", b.x+b.w-23, y, subtle)
 }
 
 func (c *canvas) sparkline(b rect, samples []float64, fast bool) {
@@ -281,99 +273,122 @@ func (c *canvas) sparkline(b rect, samples []float64, fast bool) {
 	c.dot(b.x+b.w, endY, 3, blue)
 }
 
-// 同一行只保留一项余额。旧服务器的分档读数仍在下方独立排列。
-func (c *canvas) balanceRow() {
-	label, value, pct := c.balanceText()
-	c.text(rect{32, 294, 112, 60}, label, 16, body, left)
-	if !c.reading.totalOnly() && !c.reading.metered() || value == "" {
+// 标题、刷新和重置都属于当前 Key，切换本地项目不会改变它们的含义。
+func (c *canvas) drawAccount() {
+	query := c.controlBounds(idQuery)
+	label, _, _ := c.balanceText()
+	c.text(rect{32, query.y, 140, query.h}, label, -16, ink, left)
+	if !c.reading.updated.IsZero() && c.request.cancel == nil && c.banked.phase != bankedRecheck {
+		c.text(rect{370, query.y, 302, query.h}, "上次查询  "+sampleTime(c.reading.updated), captionSize, subtle, right)
+	}
+	if !c.configured() && c.listing() {
+		c.box(rect{32, 290, 780, 1}, 0, pale)
 		return
 	}
-	if pct != "" {
-		tone := subtle
-		if c.quotaPercentColor(0, barPercent(pct)) == red {
-			tone = red
+	y := c.controlBounds(idBankedStatus).y
+	if c.request.cancel == nil && c.banked.phase != bankedRecheck {
+		if c.reading.totalLimit != "" {
+			x := 32
+			for _, pair := range [][2]string{{"总额度", c.reading.totalLimit}, {"已占用", c.reading.occupied}} {
+				c.text(rect{x, y, 49, 36}, pair[0], labelSize, body, left)
+				size := c.fitNumber(pair[1], -16, 158)
+				c.number(rect{x + 54, y, 160, 36}, pair[1], size, ink, left)
+				x += 54 + c.widthOf(pair[1], size, true) + 26
+			}
+		} else if c.reading.metered() {
+			c.text(rect{32, y, 440, 36}, "按量计费，显示已结算金额", labelSize, body, left)
 		}
-		c.number(rect{148, 294, 142, 60}, pct, labelSize, tone, left)
-	} else if c.reading.metered() {
-		c.text(rect{148, 294, 262, 60}, "按量计费，已结算金额", labelSize, subtle, left)
 	}
-	c.number(rect{412, 294, 351, 60}, value, c.fitNumber(value, -24, 347), ink, right)
+	c.requestSummary(y+46, c.reading.performance)
 }
 
-func (c *canvas) drawQuota() {
-	c.box(controls[idQuota].bounds, 0, white)
+func (c *canvas) drawQuota(b rect) {
+	c.box(b, 0, white)
 	rows, status := c.reading.displayed(c.quotaAmounts)
-	if c.request.cancel == nil && c.banked.phase != bankedRecheck && status == "" && (c.reading.totalOnly() || c.reading.metered()) {
-		_, value, _ := c.balanceText()
-		if value == "" {
-			c.text(rect{32, 364, 700, 35}, "暂无可用余额", 16, body, left)
-		} else {
-			c.requestSummary(c.reading.performance)
-		}
-		return
-	}
-	if c.request.cancel == nil {
-		c.drawPerformance(c.reading.performance)
-	}
 	switch {
 	case c.request.cancel != nil:
-		c.empty(432, "正在查询额度", "连接 CPA 服务器，等待最新读数。", false)
+		c.accountMessage(b, "正在查询…", "", false)
 	case c.banked.phase == bankedRecheck:
-		c.empty(405, "正在刷新额度", "等待服务器确认当前剩余额度。", false)
+		c.accountMessage(b, "正在刷新…", "等待服务器确认剩余额度", false)
 	case status == panelNoMonetary:
-		c.empty(405, panelNoMonetary, "当前 Key 没有金额上限，仍可能受 Token、请求次数或并发限制。", false)
-	case status == panelUpgrade:
-		c.empty(405, "暂时无法显示额度", status, true)
+		c.accountMessage(b, panelNoMonetary, "当前 Key 仍可能受 Token、请求次数或并发限制", false)
 	case status != "":
-		c.empty(432, "暂时无法显示额度", status, true)
+		c.accountMessage(b, "查询失败", status, true)
 	case !c.configured():
-		c.empty(432, "连接你的 CPA 服务", "点击「连接服务」，填写服务器地址和插件 Key。", false)
+		c.accountMessage(b, "尚未连接服务", "填写 CPA 服务器地址和插件 Key 后即可查询额度", false)
 	case len(rows) == 0:
-		c.empty(432, "尚未查询额度", "点击「查询额度」，查看当前 Key 的可用额度。", false)
-	default:
+		c.accountMessage(b, "尚未查询", "点击「查询额度」获取当前 Key 的余额和最近请求", false)
+	case c.reading.tiered():
 		for i, row := range rows {
-			c.drawQuotaRow(i, len(rows), row.Label, row.Value)
+			c.drawQuotaRow(i, len(rows), row.Label, row.Value, b.y-controls[idQuota].bounds.y)
+		}
+	default:
+		_, value, pct := c.balanceText()
+		if value == "" {
+			c.accountMessage(b, "余额暂不可用", "服务器没有返回可用的金额或比例", false)
+			return
+		}
+		// 百分比单独返回时用作主读数，不能据此倒算美元。
+		if strings.HasSuffix(value, "%") {
+			pct = value
+		}
+		size := c.fitNumber(value, -52, 610)
+		c.number(rect{30, b.y, 618, 71}, value, size, ink, left)
+		if pct != "" {
+			ratio := barPercent(pct)
+			tone := blue
+			if c.quotaPercentColor(0, ratio) == red {
+				tone = red
+			}
+			if value != pct {
+				if ratio == 0 && tone != red {
+					pct = "<0.1%"
+				}
+				c.number(rect{655, b.y + 20, 157, 40}, pct, c.fitNumber(pct, -22, 155), tone, right)
+			}
+			c.balanceBar(b, ratio, tone)
 		}
 	}
 }
 
-func (c *canvas) requestSummary(p performanceReading) {
-	if p == (performanceReading{}) {
-		return
+func (c *canvas) accountMessage(b rect, title, detail string, warning bool) {
+	col := ink
+	if warning {
+		col = red
 	}
-	c.box(rect{32, 356, 780, 1}, 0, pale)
-	c.text(rect{32, 371, 477, 34}, "服务端最近请求", -15, ink, left)
+	c.text(rect{32, b.y + 2, 745, 42}, title, -23, col, left)
+	c.write(rect{32, b.y + 44, 750, b.h - 44}, detail, labelSize, body, left, false, true)
+}
+
+func (c *canvas) requestSummary(top int, p performanceReading) {
+	c.box(rect{32, top, 780, 1}, 0, pale)
+	compact := c.listing()
+	y := top + 6
+	if compact {
+		y = top + 2
+	}
+	c.text(rect{32, y, 350, 29}, "服务端最近请求", -15, ink, left)
+	if c.request.cancel != nil || c.banked.phase == bankedRecheck {
+		p = performanceReading{status: "等待额度更新…"}
+	} else if p == (performanceReading{}) {
+		p.status = "查询额度后显示最近一次成功请求的统计"
+	}
 	if p.status != "" {
-		c.text(rect{32, 414, 740, 36}, p.status, labelSize, body, left)
+		c.text(rect{32, y + 31, 760, 28}, p.status, labelSize, subtle, left)
 		return
 	}
 	for i, item := range []struct{ label, value string }{
-		{"输出速度", p.tps + " TPS"}, {"输出量", p.output + " Token"}, {"生成耗时", p.generation}, {"首字延迟", p.ttft},
+		{"输出量", p.output + " Token"}, {"首字延迟", p.ttft}, {"生成耗时", p.generation}, {"输出速度", p.tps + " TPS"},
 	} {
 		x := 32 + i*200
-		c.text(rect{x, 413, 176, 26}, item.label, labelSize, body, left)
-		c.number(rect{x, 442, 178, 38}, item.value, c.fitNumber(item.value, -21, 175), ink, left)
+		if compact {
+			c.text(rect{x, y + 29, 62, 28}, item.label, captionSize, body, left)
+			c.performanceValue(rect{x + 62, y + 29, 122, 28}, item.value)
+		} else {
+			c.text(rect{x, y + 32, 180, 23}, item.label, labelSize, body, left)
+			c.number(rect{x, y + 54, 180, 35}, item.value, c.fitNumber(item.value, -22, 178), ink, left)
+		}
 	}
-}
-
-func (c *canvas) drawPerformance(p performanceReading) {
-	if p == (performanceReading{}) {
-		return
-	}
-	c.box(rect{42, 471, 760, 1}, 0, pale)
-	c.text(rect{50, 475, 142, 37}, "服务端最近请求", labelSize, body, left)
-	c.box(rect{197, 485, 1, 17}, 0, border)
-	if p.status != "" {
-		c.text(rect{216, 475, 578, 37}, p.status, 14, subtle, left)
-		return
-	}
-	c.number(rect{216, 475, 106, 37}, p.tps+" TPS", -16, blueText, left)
-	c.text(rect{330, 475, 35, 37}, "输出", 14, body, left)
-	c.performanceValue(rect{367, 475, 129, 37}, p.output+" Token")
-	c.text(rect{502, 475, 35, 37}, "生成", 14, body, left)
-	c.performanceValue(rect{539, 475, 88, 37}, p.generation)
-	c.text(rect{635, 475, 65, 37}, "首字延迟", 14, body, left)
-	c.performanceValue(rect{700, 475, 94, 37}, p.ttft)
 }
 
 func (c *canvas) performanceValue(b rect, value string) {
@@ -391,7 +406,7 @@ func (c *canvas) performanceValue(b rect, value string) {
 	c.number(b, value, -size, ink, left)
 }
 
-func (c *canvas) drawQuotaRow(i, count int, label, value string) {
+func (c *canvas) drawQuotaRow(i, count int, label, value string, dy int) {
 	ratio := c.reading.rows[i].Value
 	hasRatio := strings.HasSuffix(ratio, "%")
 	p, tone := 0.0, ink
@@ -403,24 +418,27 @@ func (c *canvas) drawQuotaRow(i, count int, label, value string) {
 		}
 	}
 	if count == 1 {
-		c.text(rect{53, 390, 250, 43}, label, -20, ink, left)
-		c.drawQuotaValue(rect{306, 383, 485, 56}, value, 32, -19, tone)
+		c.text(rect{53, 390 + dy, 250, 43}, label, -20, ink, left)
+		c.drawQuotaValue(rect{306, 383 + dy, 485, 56}, value, 32, -19, tone)
 		if hasRatio {
 			fill := blue
 			if tone == red {
 				fill = red
 			}
-			c.bar(rect{53, 444, 738, 7}, p, fill)
+			c.bar(rect{53, 444 + dy, 738, 7}, p, fill)
 		}
 		return
 	}
 
-	// Reserve space for the exact balance in both modes so toggling never shifts the progress bar.
+	// 为精确金额预留空间，切换单位时进度条位置保持不变。
 	amountWidth := 0
 	if i < len(c.reading.amountRows) && strings.HasPrefix(c.reading.amountRows[i].Value, "$") {
 		amountWidth = c.widthOf(c.reading.amountRows[i].Value, -17, true) + 2
 	}
 	labelBox, barBox, valueBox := quotaRowBoxes(i, count, amountWidth)
+	labelBox.y += dy
+	barBox.y += dy
+	valueBox.y += dy
 	c.text(labelBox, label, 14, body, left)
 	if hasRatio {
 		if tone == ink {

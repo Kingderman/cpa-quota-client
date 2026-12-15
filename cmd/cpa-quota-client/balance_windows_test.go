@@ -1,0 +1,291 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"image"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"runtime"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/Kingderman/cpa-quota-client/internal/quotaclient"
+)
+
+func TestAccountReading(t *testing.T) {
+	for _, tc := range []struct{ limit, left, used, pct string }{
+		{"50.00", "36.80", "13.20", "73.6%"},
+		{"50.00", "0.000001", "49.999999", "0.0%"},
+		{"9223372036854.775807", "9223372036854.775806", "0.000001", "99.9%"},
+		{"0.00", "0.00", "0.00", "0.0%"},
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			fmt.Fprintf(w, `{"quota_version":2,"limits":[{"period":"total","limit_usd":"%s","remaining_usd":"%s"}]}`, tc.limit, tc.left)
+		}))
+		v, err := quotaclient.Query(t.Context(), server.URL, "cum-synthetic-key")
+		server.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := quotaResultReading(v, err)
+		amount, pct := p.totalBalance()
+		if amount != "$"+tc.left || pct != tc.pct || p.totalLimit != "$"+tc.limit || p.occupied != "$"+tc.used {
+			t.Fatalf("额度快照失真 %+v", p)
+		}
+		if bad := quotaResultReading(v, errors.New("查询失败")); bad.totalLimit != "" || bad.occupied != "" || len(bad.rows) != 0 {
+			t.Fatal("错误不能保留之前的金额")
+		}
+	}
+	for _, v := range []quotaclient.Result{
+		{Limits: []quotaclient.Limit{{Period: "total", RemainingPercent: "74"}}},
+		{QuotaVersion: 2, SpentUSD: "13.55"},
+		{QuotaVersion: 2, Limits: []quotaclient.Limit{{Period: "daily", LimitUSD: "40.00", RemainingUSD: "15.00", RemainingPercent: "37.5"}}},
+	} {
+		if p := quotaResultReading(v, nil); p.totalLimit != "" || p.occupied != "" {
+			t.Fatal("不能推算总额", p)
+		}
+	}
+}
+
+func accountResult(cents int) quotaclient.Result {
+	return quotaclient.Result{QuotaVersion: 2, Limits: []quotaclient.Limit{{Period: "total", LimitUSD: "50.00", RemainingUSD: fmt.Sprintf("%d.%02d", cents/100, cents%100), RemainingPercent: json.Number(fmt.Sprintf("%.1f", float64(cents)/50))}}}
+}
+
+func setAccount(a *desktop, cents int) {
+	a.reading = quotaResultReading(accountResult(cents), nil)
+	a.reading.updated = time.Date(2026, 12, 13, 16, 20, 32, 0, time.Local)
+	a.reading.performance = fastPreviewPerformance()
+	a.banked.status = quotaclient.BankedResetStatus{Remaining: 3, Revision: "00000000000000000000000000000001", Eligible: true, HasUsage: cents != 5000}
+	a.banked.notice = ""
+}
+
+func TestAccountOverview(t *testing.T) {
+	dir := os.Getenv("CPA_UI_PREVIEW_DIR")
+	if dir != "" {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	token, ok := startGraphics()
+	if !ok {
+		t.Fatal("无法初始化图形组件")
+	}
+	defer stopGraphics.Call(token)
+	for _, dpi := range []int{96, 120, 144, 168, 192} {
+		a := metricPreviewDesktop(dpi)
+		defer a.freeFonts()
+		before := quotaResultReading(accountResult(420), nil)
+		setAccount(a, 3680)
+		if !strings.Contains(a.label(idQuota), "总额度 $50.00，已占用 $13.20") || a.shown(idQuotaAmount) || !a.enabled(idBankedRedeem) {
+			t.Fatal("主窗的余额、总额、占用或重置卡状态错误")
+		}
+		for _, name := range []string{"account", "account-board"} {
+			if name == "account-board" {
+				items := exampleSessions(a.reading.updated, 4)
+				items[0] = metricFixture(a.reading.updated)
+				a.setSessions(items, "运行中", nil)
+			}
+			var occupied []image.Rectangle
+			for id := idHome; id < idEnd; id++ {
+				if !a.shown(id) {
+					continue
+				}
+				b := a.controlBounds(id)
+				r := image.Rect(a.px(b.x), a.px(b.y), a.px(b.x+b.w), a.px(b.y+b.h))
+				if r.Empty() || !r.In(image.Rect(0, 0, a.px(pageWidth), a.px(pageHeight))) {
+					t.Fatal("控件越界", id, b)
+				}
+				for _, other := range occupied {
+					if r.Overlaps(other) {
+						t.Fatal("控件重叠", name, id, r, other)
+					}
+				}
+				occupied = append(occupied, r)
+			}
+			if dir != "" {
+				a.preview(t, dir, name)
+			}
+			m := a.newResetMotion(before)
+			if m == nil || !m.reset.sweep || m.reset.from != 8.4 || m.reset.to != 73.6 {
+				t.Fatal("应以本次返回的余额为终点")
+			}
+			end := previewImage(m.detail)
+			for _, p := range []float64{0, .1, .32, .6, .89, 1} {
+				if !m.render(p) || bytes.Equal(previewImage(m.frame).Pix, end.Pix) != (p == 1) {
+					t.Fatal("动效中断或末帧发生跳变", dpi, p)
+				}
+			}
+			m.close()
+		}
+		a.setSessions(a.sessions[:1], "运行中", nil)
+		if dir != "" && dpi == 120 {
+			setAccount(a, 0)
+			a.preview(t, dir, "account-empty")
+			a.reading = quotaResultReading(quotaclient.Result{QuotaVersion: 2, Limits: []quotaclient.Limit{{Period: "total", LimitUSD: "50.00", RemainingUSD: "0.000001", RemainingPercent: "0.0"}}}, nil)
+			a.preview(t, dir, "account-tiny")
+			if os.Getenv("CPA_BALANCE_FRAMES") == "1" {
+				a.accountFrames(t, dir)
+			}
+		}
+		a.compact = true
+		if a.newResetMotion(before) != nil {
+			t.Fatal("小窗不能播放整页庆祝")
+		}
+	}
+}
+
+func (a *desktop) accountFrames(t *testing.T, dir string) {
+	setAccount(a, 3680)
+	a.openMetric(idSpeedTab)
+	slide := a.newMetricMotion(a.inspect)
+	if slide == nil {
+		t.Fatal("详情动画初始化失败")
+	}
+	slide.begin(time.Unix(0, 0), false)
+	for i := 0; i <= 16; i++ {
+		if !slide.render(slide.at(slide.start.Add(slide.duration * time.Duration(i) / 16))) {
+			t.Fatal("详情帧失败")
+		}
+		a.savePreview(t, dir, fmt.Sprintf("account-slide-%02d", i), previewImage(slide.frame))
+	}
+	slide.close()
+	a.closeMetric()
+	for k, cents := range []int{5000, 3680, 420, 0} {
+		setAccount(a, cents)
+		c := a.newCanvas(a.controlBounds(idQuota))
+		for i := range 51 {
+			a.transitions = map[int]transition{idQuota: {value: float64(i) / 51, to: 1, last: idQuota}}
+			c.drawControl(idQuota, false, false)
+			a.savePreview(t, dir, fmt.Sprintf("balance-%03d", k*51+i), previewImage(c))
+		}
+		c.close()
+		a.transitions = nil
+	}
+	setAccount(a, 420)
+	before := a.reading
+	a.preview(t, dir, "reset-before")
+	setAccount(a, 5000)
+	a.banked.status.Remaining = 2
+	a.banked.notice = "已重置额度"
+	m := a.newResetMotion(before)
+	if m == nil {
+		t.Fatal("重置动画初始化失败")
+	}
+	defer m.close()
+	for i := 0; i <= 156; i++ {
+		if !m.render(float64(i) / 156) {
+			t.Fatal("重置动画绘制失败")
+		}
+		a.savePreview(t, dir, fmt.Sprintf("reset-%03d", i), previewImage(m.frame))
+	}
+}
+
+// 独立桌面上将合成回执交给实际窗口消息处理函数，不执行真实兑换或读取个人配置。
+func TestAccountCelebrationNative(t *testing.T) {
+	if os.Getenv("CPA_CLIENT_SMOKE") != "1" {
+		t.Skip("未开启原生测试")
+	}
+	if os.Getenv("CPA_CELEBRATION_CHILD") != "1" {
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestAccountCelebrationNative$", "-test.v")
+		cmd.Env = append(os.Environ(), "CPA_CELEBRATION_CHILD=1")
+		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v %s", err, out)
+		}
+		t.Log(string(out))
+		return
+	}
+	t.Setenv("CODEX_HOME", t.TempDir())
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	restore := residentDesktop(t)
+	if restore == nil {
+		t.Skip("缺少独立测试桌面")
+	}
+	defer restore()
+	token, ok := startGraphics()
+	if !ok {
+		t.Fatal("图形组件初始化失败")
+	}
+	defer stopGraphics.Call(token)
+	app = metricPreviewDesktop(120)
+	defer app.freeFonts()
+	app.settingsIO.readStartup = func() (bool, error) { return false, nil }
+	app.tray.notify = func(uint32) bool { return true }
+	if !app.create() {
+		t.Fatal("创建测试窗口失败")
+	}
+	defer destroyWindow.Call(app.hwnd)
+	app.changePage(overview, "")
+	showWindow.Call(app.hwnd, swShowNoActivate)
+	app.stopMetricMotion()
+	for _, tc := range []struct {
+		mode                   int
+		redeemed, failed, play bool
+	}{
+		{1, false, false, false}, {1, true, true, false}, {2, true, false, false}, {1, true, false, true},
+	} {
+		setAccount(app, 420)
+		app.motionMode = tc.mode
+		app.banked.phase = bankedRecheck
+		_, id, ok := app.banked.gate.begin()
+		if !ok {
+			t.Fatal("无法开始模拟核对")
+		}
+		reply := bankedResetReply{id: id, redeemed: tc.redeemed, quota: accountResult(4600)}
+		if tc.failed {
+			reply.quotaErr = errors.New("刷新失败")
+		}
+		app.banked.answers <- reply
+		sendMessage.Call(app.hwnd, wmAppBankedReset, 0, 0)
+		if (app.motion != nil) != tc.play {
+			t.Fatal("错误的庆祝时机", tc)
+		}
+		if !tc.play {
+			continue
+		}
+		m := app.motion
+		if m.reset == nil || m.reset.to != 92 {
+			t.Fatal("错误的回升终点")
+		}
+		app.tickMetricMotion(m.start.Add(time.Second))
+		app.tickMetricMotion(m.start.Add(m.duration))
+		if app.motion != nil || !strings.Contains(readText(app.handles[idQuota], 256), "$46.00") {
+			t.Fatal("动效结束未恢复原生余额")
+		}
+		app.celebrateReset(quotaResultReading(accountResult(420), nil))
+		if !app.intercept(winMsg{Window: app.hwnd, Message: wmKeyDown, WParam: 27}) || app.motion != nil {
+			t.Fatal("Esc 应只跳过这一段庆祝")
+		}
+	}
+	bar := balanceTrack(app.controlBounds(idQuota))
+	pos := uintptr(app.px(bar.x+10)) | uintptr(app.px(bar.y+4))<<16
+	app.balancePointer(app.hwnd, pos)
+	if _, ok := app.transitions[idQuota]; !ok {
+		t.Fatal("移入余额条未触发动画")
+	}
+	app.tickUI(time.Now().Add(balanceDuration))
+	app.balancePointer(app.hwnd, pos)
+	if len(app.transitions) != 0 {
+		t.Fatal("停在同一位置不应重复播放")
+	}
+	app.balancePointer(app.hwnd, 0)
+	app.balancePointer(app.hwnd, pos)
+	if _, ok := app.transitions[idQuota]; !ok {
+		t.Fatal("移出再进入应能重播")
+	}
+	app.stopUI()
+}

@@ -49,28 +49,28 @@ func (r reply) post(hwnd uintptr, answers chan<- reply, done <-chan struct{}) {
 
 // 除只用于投递的通道和一次只在一个后台任务中使用的 Reader，窗口状态均由消息线程独占。
 type desktop struct {
-	hwnd, instance          uintptr
-	dpi                     int
-	fonts                   map[fontKey]uintptr
-	handles                 [idEnd]uintptr
-	tips                    buttonTips
-	hover                   int
-	keyboard, loading       bool
-	page, returnPage        page
-	reading                 panelReading
-	quotaAmounts            bool
-	compact, narrow         bool
-	miniOffset              [2]int32
-	motionMode, motionDraft int
-	transitions             map[int]transition
-	saveQuotaAmounts        func(bool) error
-	catalog                 catalog
-	catalogPrefs            catalogPreferences
-	catalogPrefsPath        string
-	catalogPrefsNotice      string
-	showRMB                 bool // 价目表的本次运行显示偏好，不改变原始报价。
-	provider                quotaclient.PriceProvider
-	hint                    string
+	hwnd, instance            uintptr
+	dpi                       int
+	fonts                     map[fontKey]uintptr
+	handles                   [idEnd]uintptr
+	tips                      buttonTips
+	hover                     int
+	keyboard, loading         bool
+	page, returnPage          page
+	reading                   panelReading
+	quotaAmounts, overBalance bool
+	compact, narrow           bool
+	miniOffset                [2]int32
+	motionMode, motionDraft   int
+	transitions               map[int]transition
+	saveQuotaAmounts          func(bool) error
+	catalog                   catalog
+	catalogPrefs              catalogPreferences
+	catalogPrefsPath          string
+	catalogPrefsNotice        string
+	showRMB                   bool // 价目表的本次运行显示偏好，不改变原始报价。
+	provider                  quotaclient.PriceProvider
+	hint                      string
 
 	cfg                                     quotaclient.Settings
 	remembered, startupKnown, startupBefore bool
@@ -773,6 +773,7 @@ func (a *desktop) fetch() {
 		return
 	}
 	if a.page == overview {
+		delete(a.transitions, idQuota)
 		a.cancelBankedResetRead()
 		a.banked.status, a.banked.message = quotaclient.BankedResetStatus{}, ""
 		a.banked.notice = ""
@@ -818,6 +819,10 @@ func (a *desktop) collect() {
 					a.reading.performance = *r.performance
 					if a.shown(idQuota) {
 						a.updateControl(idQuota)
+						// 最近请求独立于额度读数，在主窗中单独绘制。
+						if !a.mini() {
+							invalidate(a.hwnd)
+						}
 					}
 				}
 				continue
@@ -835,6 +840,7 @@ func (a *desktop) collect() {
 			} else {
 				a.reading = quotaResultReading(r.data, r.err)
 				if r.err == nil {
+					a.playBalance()
 					a.fetchPerformance()
 					a.fetchBankedReset()
 				}

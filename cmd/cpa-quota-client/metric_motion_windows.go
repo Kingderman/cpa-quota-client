@@ -30,6 +30,7 @@ type metricMotion struct {
 	duration            time.Duration
 	closing             bool
 	entrance            rect
+	reset               *resetEffect
 	from, progress      float64 // 0=概览，1=详情
 }
 
@@ -56,6 +57,10 @@ func (a *desktop) revealOverview() {
 		m.close()
 		return
 	}
+	a.playOverview(m)
+}
+
+func (a *desktop) playOverview(m *metricMotion) {
 	m.start = time.Now()
 	a.motion = m
 	if timer, _, _ := setTimer.Call(a.hwnd, metricTimer, 15, 0); timer == 0 {
@@ -104,6 +109,9 @@ func (m *metricMotion) begin(now time.Time, closing bool) {
 // 四次曲线，两端速度均为 0，前段起速、后段缓停。按单调时间而不是帧数推进。
 func (m *metricMotion) at(now time.Time) float64 {
 	t := min(1., max(0., float64(now.Sub(m.start))/float64(m.duration)))
+	if m.reset != nil {
+		return t
+	}
 	remaining := (1 + 3*t) * (1 - t) * (1 - t) * (1 - t)
 	if m.closing {
 		return m.from * remaining
@@ -231,6 +239,9 @@ func (m *metricMotion) render(p float64) bool {
 	m.progress = p
 	c := m.frame
 	defer c.finishGraphics()
+	if m.reset != nil {
+		return m.reset.render(c, m.detail, p)
+	}
 	if m.entrance.w > 0 {
 		c.box(m.entrance, 0, white)
 		dy := int(math.Round(9 * (1 - p)))

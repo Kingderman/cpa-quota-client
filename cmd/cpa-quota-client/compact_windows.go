@@ -47,6 +47,7 @@ func (a *desktop) toggleMode() {
 		a.note("本次已切换，未能保存窗口偏好")
 	}
 	a.refresh()
+	a.playBalance()
 	a.focus(idMode)
 }
 
@@ -233,9 +234,13 @@ func (c *canvas) taskButton(b rect, hot bool) {
 		name = c.sessionStatus
 	}
 	y := b.y + b.h/2
+	if !c.mini() && !c.listing() && ok && s.Model != "" {
+		y -= 12
+		c.text(rect{b.x + 26, y + 12, b.w - 33, 24}, s.Model, captionSize, subtle, left)
+	}
 	c.dot(b.x+13, y, 4, dot)
 	w := min(b.w-51, c.widthOf(name, -15, false)+3)
-	c.text(rect{b.x + 26, b.y, w, b.h}, name, -15, ink, left)
+	c.text(rect{b.x + 26, y - 18, w, 36}, name, -15, ink, left)
 	if c.enabled(idSessionPick) {
 		c.icon("down", b.x+38+w, y, body)
 	}
@@ -256,10 +261,6 @@ func (p panelReading) totalBalance() (amount, percent string) {
 		break
 	}
 	return
-}
-
-func (p panelReading) totalOnly() bool {
-	return len(p.rows) == 1 && p.rows[0].Label == "总额度剩余"
 }
 
 func (a *desktop) balanceText() (title, value, extra string) {

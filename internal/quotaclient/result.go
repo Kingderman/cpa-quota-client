@@ -20,6 +20,7 @@ type Window struct {
 type Limit struct {
 	Period           string      `json:"period"`
 	WindowMinutes    int64       `json:"window_minutes,omitempty"`
+	LimitUSD         string      `json:"limit_usd,omitempty"`
 	RemainingPercent json.Number `json:"remaining_percent,omitempty"`
 	RemainingUSD     string      `json:"remaining_usd,omitempty"`
 }

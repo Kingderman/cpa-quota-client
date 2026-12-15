@@ -3,12 +3,12 @@ package main
 import "fmt"
 
 func (c *canvas) drawSessionTable() {
-	c.text(rect{32, 73, 245, 34}, "运行中的会话", -labelSize, ink, left)
+	top := c.tableTop()
 	if c.sessionPages() > 1 {
-		c.number(rect{701, 75, 84, 29}, fmt.Sprintf("%d / %d", c.sessionPage+1, c.sessionPages()), -14, body, center)
+		c.number(rect{701, top + 6, 84, 29}, fmt.Sprintf("%d / %d", c.sessionPage+1, c.sessionPages()), -14, body, center)
 	}
 
-	b := rect{32, 109, 780, 34}
+	b := rect{32, top + 40, 780, 34}
 	c.box(rect{32, b.y + 33, 780, 1}, 0, border)
 	for _, column := range []struct {
 		x, w, align int

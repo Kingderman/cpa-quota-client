@@ -5,6 +5,15 @@ func (c *canvas) icon(name string, x, y int, col color) {
 	c.symbol(name, x, y, col, white)
 }
 
+// 票券、飞出的票根和轨道星屑使用同一轮廓。
+func (c *canvas) glint(x, y, r int, col color) {
+	if r < 1 {
+		return
+	}
+	d := max(1, r/4)
+	c.shape(col, 0, x, y-r, x+d, y-d, x+r, y, x+d, y+d, x, y+r, x-d, y+d, x-r, y, x-d, y-d)
+}
+
 func (c *canvas) symbol(name string, x, y int, col, bg color) {
 	switch name {
 	case "collapse":

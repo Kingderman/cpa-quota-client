@@ -29,7 +29,6 @@ const (
 	idFloat
 	idMode
 	idMore
-	idSessionPick
 	idSync
 	idOrderNewest
 	idOrderPriceAsc
@@ -64,6 +63,7 @@ const (
 	idQuotaAmount
 	idBankedStatus
 	idBankedRedeem
+	idSessionPick
 	idStats
 	idSpeed
 	idCache
@@ -94,15 +94,15 @@ var controls = func() [idEnd]control {
 		idFloat:          {allPages, action, "打开悬浮窗", rect{782, 16, 36, controlHeight}},
 		idMode:           {overview, action, "切换到小窗", rect{738, 16, 36, controlHeight}},
 		idMore:           {overview, action, "更多操作", rect{298, 8, 36, controlHeight}},
-		idSessionPick:    {overview, action, "切换会话", rect{19, 14, 245, 40}},
+		idSessionPick:    {overview, action, "切换会话", rect{19, 454, 245, 64}},
 		idMotionAuto:     {settings, action, "跟随系统", rect{460, 280, 111, controlHeight}},
 		idMotionOn:       {settings, action, "流畅", rect{571, 280, 111, controlHeight}},
 		idMotionOff:      {settings, action, "关闭", rect{682, 280, 111, controlHeight}},
-		idQuery:          {overview, action, "查询额度", rect{690, 306, 122, controlHeight}},
-		idQuotaPercent:   {overview, action, "百分比", rect{587, 306, 85, controlHeight}},
-		idQuotaAmount:    {overview, action, "金额", rect{672, 306, 85, controlHeight}},
-		idBankedStatus:   {overview, readout, "Banked Reset", rect{510, 514, 196, controlHeight}},
-		idBankedRedeem:   {overview, action, "重置额度", rect{716, 514, 96, controlHeight}},
+		idQuery:          {overview, action, "查询额度", rect{690, 84, 122, controlHeight}},
+		idQuotaPercent:   {overview, action, "百分比", rect{179, 84, 85, controlHeight}},
+		idQuotaAmount:    {overview, action, "金额", rect{264, 84, 85, controlHeight}},
+		idBankedStatus:   {overview, readout, "重置卡", rect{488, 238, 190, controlHeight}},
+		idBankedRedeem:   {overview, action, "使用重置卡", rect{690, 238, 122, controlHeight}},
 		idSync:           {prices, action, "同步价格", rect{688, 97, 130, controlHeight}},
 		idOrderNewest:    {prices, action, "最新优先", rect{226, 97, 90, controlHeight}},
 		idOrderPriceAsc:  {prices, action, "输入价升序", rect{316, 97, 90, controlHeight}},
@@ -129,9 +129,9 @@ var controls = func() [idEnd]control {
 		idUpdateGitHub:   {settings, action, updateSources[0].Label(), rect{468, 523, 107, controlHeight}},
 		idUpdateGitee:    {settings, action, updateSources[1].Label(), rect{575, 523, 107, controlHeight}},
 		idCheckUpdate:    {settings, action, "检查更新", rect{700, 523, 118, controlHeight}},
-		idStats:          {overview, action, "上下文占用", rect{646, 16, 86, controlHeight}},
-		idSpeed:          {overview, action, "输出速度", rect{16, 78, 812, 144}},
-		idCache:          {overview, action, "缓存命中率", rect{16, 230, 812, 58}},
+		idStats:          {overview, action, "上下文占用", rect{722, 404, 100, controlHeight}},
+		idSpeed:          {overview, action, "输出速度", rect{279, 454, 314, 64}},
+		idCache:          {overview, action, "缓存命中率", rect{602, 454, 222, 64}},
 		idMetricBack:     {overview, action, "返回", rect{26, 83, 79, controlHeight}},
 		idContextTab:     {overview, action, "上下文占用", rect{479, 83, 113, controlHeight}},
 		idSpeedTab:       {overview, action, "输出速度", rect{592, 83, 113, controlHeight}},
@@ -142,7 +142,7 @@ var controls = func() [idEnd]control {
 		idBreakdown:      {overview, readout, "上下文构成", rect{26, 133, 792, 394}},
 		idSessionPrev:    {overview, action, "上一页会话", rect{668, 75, 31, 29}},
 		idSessionNext:    {overview, action, "下一页会话", rect{787, 75, 31, 29}},
-		idSessionBack:    {overview, action, "全部会话", rect{558, 16, 88, controlHeight}},
+		idSessionBack:    {overview, action, "全部会话", rect{626, 404, 88, controlHeight}},
 		idSessionExpand:  {overview, action, "展开", rect{574, 75, 80, 29}},
 		idQuota:          {overview, readout, "可用额度", rect{26, 356, 792, 154}},
 	}
@@ -195,7 +195,7 @@ func (a *desktop) shown(id int) bool {
 	case id >= idMetricBack && id <= idBreakdown:
 		return false
 	case id == idQuotaPercent || id == idQuotaAmount:
-		return !a.fullList() && a.configured() && len(a.reading.rows) > 0 && !a.reading.totalOnly() && !a.reading.metered()
+		return !a.fullList() && a.configured() && a.reading.tiered()
 	case id == idQuota || id == idQuery:
 		return !a.fullList()
 	case id == idBankedStatus || id == idBankedRedeem:
@@ -282,6 +282,8 @@ func (a *desktop) label(id int) string {
 		return "等待 Codex 会话"
 	case id == idQuery && !a.configured():
 		return "连接服务"
+	case id == idQuery && !a.mini() && a.request.cancel == nil && !a.reading.updated.IsZero():
+		return "刷新额度"
 	case id == idFloat && a.floatVisible():
 		return "关闭悬浮窗"
 	case id == idSessionExpand && a.fullList():
@@ -297,6 +299,15 @@ func (a *desktop) label(id int) string {
 		return a.bankedCaption()
 	case id == idBankedRedeem && a.banked.phase == bankedRedeem:
 		return "重置中…"
+	case id == idBankedRedeem && a.banked.phase == bankedRecheck:
+		return "核对中…"
+	case id == idBankedRedeem && a.banked.notice == "已重置额度" && !a.enabled(id):
+		return "已重置额度"
+	case id == idBankedRedeem && a.banked.status.Eligible && a.banked.status.Revision != "" && !a.enabled(id) && a.banked.phase == bankedIdle:
+		if a.banked.status.Remaining == 0 {
+			return "暂无重置卡"
+		}
+		return "暂无可重置用量"
 	case id == idSync && a.request.cancel != nil:
 		return "同步中…"
 	case id >= idRemember && id <= idStartup:
@@ -339,7 +350,11 @@ func (a *desktop) label(id int) string {
 		performance := a.reading.performance.description()
 		if a.reading.totalOnly() {
 			label, value, extra := a.balanceText()
-			return strings.TrimSpace(label+" "+value+" "+extra) + "。" + performance
+			balance := strings.TrimSpace(label+" "+value+" "+extra) + "。"
+			if a.reading.totalLimit != "" {
+				balance += "总额度 " + a.reading.totalLimit + "，已占用 " + a.reading.occupied + "。"
+			}
+			return balance + performance
 		}
 		if status != "" {
 			if performance != "" {
@@ -415,7 +430,7 @@ func (a *desktop) syncControls(start, end int) {
 			}
 			continue
 		}
-		if _, variable := miniBounds[id]; resized || variable || id == idBankedStatus || id == idBankedRedeem || isSessionRow(id) || isPriceStar(id) || id == idPriceCurrency {
+		if _, variable := miniBounds[id]; resized || variable || id >= idSessionPrev && id < idQuota || isPriceStar(id) || id == idPriceCurrency {
 			r := a.controlBounds(id)
 			x, y := a.px(r.x), a.px(r.y)
 			setWindowPos.Call(a.handles[id], 0, uintptr(x), uintptr(y), uintptr(a.px(r.x+r.w)-x), uintptr(a.px(r.y+r.h)-y), 0x14)
@@ -473,10 +488,15 @@ func (a *desktop) isButton(h uintptr) bool {
 // 在价格搜索框中按 Enter 不联网。
 func (a *desktop) intercept(m winMsg) bool {
 	if a.motion != nil && a.motion.entrance.w > 0 && (m.Message == wmLButtonDown || m.Message == wmKeyDown) {
+		dismiss := a.motion.reset != nil && m.Message == wmKeyDown && m.WParam == 27
 		a.stopMetricMotion()
+		if dismiss {
+			return true // 按 Esc 跳过庆祝时，不再触发关闭主窗。
+		}
 	}
 	switch m.Message {
 	case wmMouseMove:
+		a.balancePointer(m.Window, m.LParam)
 		if a.motion != nil && a.fromHandle(m.Window) >= idQuery {
 			return false
 		}
@@ -499,6 +519,9 @@ func (a *desktop) intercept(m winMsg) bool {
 			trackMouseEvent.Call(uintptr(unsafe.Pointer(&tr)))
 		}
 	case wmMouseLeave:
+		if m.Window == a.hwnd || m.Window == a.handles[idQuota] {
+			a.overBalance = false
+		}
 		if m.Window == a.handles[idTrend] && a.shown(idTrend) && !a.inspect.locked {
 			a.inspect.cursor = -1
 			a.updateControl(idTrend)

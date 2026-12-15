@@ -55,7 +55,14 @@ func (t transition) at(elapsed time.Duration) float64 {
 
 func (a *desktop) tickUI(now time.Time) {
 	for id, t := range a.transitions {
-		t.value = t.at(now.Sub(t.start))
+		if id == idQuota {
+			t.value = min(1., float64(now.Sub(t.start))/float64(balanceDuration))
+			if !a.balanceVisible() {
+				t.value = 1
+			}
+		} else {
+			t.value = t.at(now.Sub(t.start))
+		}
 		if t.value == t.to {
 			delete(a.transitions, id)
 		} else {
@@ -66,11 +73,14 @@ func (a *desktop) tickUI(now time.Time) {
 		}
 	}
 	if len(a.transitions) == 0 {
-		a.stopUI()
+		// 动画播完不代表指针已离开进度条，移出再进入才重播。
+		killTimer.Call(a.hwnd, uiTimer)
+		a.transitions = nil
 	}
 }
 
 func (a *desktop) stopUI() {
+	a.overBalance = false
 	if a.transitions == nil {
 		return
 	}

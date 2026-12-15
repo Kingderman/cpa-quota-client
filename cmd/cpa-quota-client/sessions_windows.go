@@ -171,13 +171,10 @@ func (a *desktop) updateSessions() {
 		a.refresh()
 		return
 	}
-	if a.motion != nil && a.listing() && a.inspect == nil {
+	if a.motion != nil && a.motion.reset == nil && a.listing() && a.inspect == nil {
 		a.stopMetricMotion()
 	}
 	if a.hwnd != 0 && a.page == overview {
-		if a.inspect == nil {
-			a.updateControl(idSessionPick)
-		}
 		a.syncControls(idQuery, idQuota+1)
 	}
 }
@@ -232,6 +229,14 @@ func (a *desktop) pageBy(delta int) bool {
 
 func isSessionRow(id int) bool { return id >= idSessionRow && id < idSessionRow+expandedRows }
 
+// 已连接时把会话表放在服务端数据之后。未连接时留出下方的连接入口。
+func (a *desktop) tableTop() int {
+	if !a.configured() || a.fullList() {
+		return 69
+	}
+	return 350
+}
+
 func (a *desktop) controlBounds(id int) rect {
 	if a.mini() {
 		if b, ok := miniBounds[id]; ok {
@@ -247,8 +252,23 @@ func (a *desktop) controlBounds(id int) rect {
 		}
 	}
 	b := controls[id].bounds
-	if id == idQuery && a.configured() && len(a.reading.rows) > 0 {
-		b.x, b.w = 782, 36
+	if a.page == overview {
+		switch id {
+		case idSessionPick:
+			if a.listing() {
+				b.y, b.h = a.tableTop()+3, 36
+			}
+		case idSessionPrev, idSessionNext, idSessionExpand:
+			b.y = a.tableTop() + 6
+		case idQuery:
+			if a.listing() && !a.configured() {
+				b.y = 306
+			}
+		case idQuota:
+			if !a.listing() || a.configured() {
+				b.y, b.h = 122, 116
+			}
+		}
 	}
 	if isPriceStar(id) {
 		// 一颗星对应当前页内的整个模型，独立于各档详情按钮。
@@ -265,8 +285,9 @@ func (a *desktop) controlBounds(id int) rect {
 		}
 		n := max(minRows, min(a.perPage(), len(a.sessions)-a.sessionPage*a.perPage()))
 		i := id - idSessionRow
-		b.y = 143 + i*total/n
-		b.h = 143 + (i+1)*total/n - b.y
+		top := a.tableTop() + 74
+		b.y = top + i*total/n
+		b.h = top + (i+1)*total/n - b.y
 	}
 	return b
 }

@@ -101,7 +101,7 @@ func (c *canvas) card(b rect) {
 }
 
 func (a *desktop) designSheet(t *testing.T, dir string) {
-	b := rect{0, 0, 828, 808}
+	b := rect{0, 0, 828, 920}
 	c := a.newCanvas(b)
 	if c == nil {
 		t.Fatal("无法绘制组件样张")
@@ -163,6 +163,11 @@ func (a *desktop) designSheet(t *testing.T, dir string) {
 		c.icon(item.icon, x, y, ink)
 		c.text(rect{x - 39, y + 12, 78, 28}, item.caption, captionSize, body, center)
 	}
+	c.card(rect{28, 796, 772, 96})
+	c.text(rect{54, 826, 112, 36}, "额度与重置", -titleSize, ink, left)
+	c.bar(rect{186, 840, 174, 8}, 73.6, blue)
+	c.resetTicket(rect{376, 826, 178, 36}, "3")
+	c.resetTicket(rect{574, 826, 178, 36}, "0")
 	a.savePreview(t, dir, "ui-kit", previewImage(c))
 }
 
