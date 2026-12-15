@@ -263,8 +263,13 @@ func (c *canvas) icon(name string, x, y int, col color) {
 	case "layers":
 		c.shape(col, 1.6, x, y-8, x+9, y-3, x, y+2, x-9, y-3, x, y-8)
 		c.shape(col, 1.6, x-9, y+2, x, y+7, x+9, y+2)
-	case "bolt":
-		c.shape(col, 1.5, x+2, y-9, x-7, y+1, x-1, y+1, x-2, y+9, x+7, y-2, x+1, y-2, x+2, y-9)
+	case "bolt", "priorityBolt":
+		points := [...]int{x + 2, y - 9, x - 7, y + 1, x - 1, y + 1, x - 2, y + 9, x + 7, y - 2, x + 1, y - 2, x + 2, y - 9}
+		if name == "priorityBolt" {
+			col = fastBlue
+			c.shape(col, 0, points[:]...)
+		}
+		c.shape(col, 1.5, points[:]...)
 	case "cache":
 		c.arc(x, y, 8, -58, 313, 1.8, col)
 		c.shape(col, 1.8, x-3, y, x-1, y+3, x+5, y-4)
@@ -321,7 +326,17 @@ func (c *canvas) drawMetricCard(id int, area rect, hot bool) {
 	x := area.x
 	b := rect{x, 124, 254, 146}
 	arrow := disabledInk
-	if hot {
+	icon := [3]string{"layers", "bolt", "cache"}[i]
+	if id == idSpeed && c.fast.card {
+		line := color(0xb5d7ff)
+		if hot {
+			line = fastBlue
+		}
+		c.frame(b, cardRadius, line, fastPaper)
+		c.fastField(rect{x + 133, b.y + 7, 113, b.h - 14}, len(fastRays), 1.16,
+			rect{x + 20, 229, c.widthOf(m.caption, 13, false) + 3, 19})
+		icon = "priorityBolt"
+	} else if hot {
 		c.frame(b, cardRadius, blue, backdrop)
 		arrow = blue
 	} else {
@@ -329,7 +344,7 @@ func (c *canvas) drawMetricCard(id int, area rect, hot bool) {
 	}
 	c.shape(arrow, 1.45, x+226, 143, x+234, 143, x+234, 151)
 	c.shape(arrow, 1.45, x+224, 153, x+234, 143)
-	c.icon([3]string{"layers", "bolt", "cache"}[i], x+29, 155, body)
+	c.icon(icon, x+29, 155, body)
 	c.text(rect{x + 48, 141, 174, 28}, m.title, 14, body, left)
 	size := -33
 	if c.widthOf(m.value, size, true) > 89 {
@@ -344,7 +359,7 @@ func (c *canvas) drawMetricCard(id int, area rect, hot bool) {
 		c.arc(x+196, 192, 29, 0, 360, 5, pale)
 		c.arc(x+196, 192, 29, -90, m.percent*3.6, 5, blue)
 	case 1:
-		c.sparkline(rect{x + 159, 175, 72, 37}, s.History)
+		c.sparkline(rect{x + 159, 175, 72, 37}, s.History, c.fast.card)
 	case 2:
 		for j := 0; j < 10; j++ {
 			bar := rect{x + 157 + j*8, 177, 4, 34}
@@ -357,7 +372,7 @@ func (c *canvas) drawMetricCard(id int, area rect, hot bool) {
 	}
 }
 
-func (c *canvas) sparkline(b rect, samples []float64) {
+func (c *canvas) sparkline(b rect, samples []float64, fast bool) {
 	if len(samples) < 2 {
 		c.shape(border, 1.5, b.x, b.y+b.h/2, b.x+b.w, b.y+b.h/2)
 		if len(samples) == 1 {
@@ -381,8 +396,13 @@ func (c *canvas) sparkline(b rect, samples []float64) {
 		pts = append(pts, x, y)
 	}
 	endY := pts[len(pts)-1]
-	c.shape(pale, 0, append(pts, b.x+b.w, b.y+b.h+5, b.x, b.y+b.h+5)...)
-	c.shape(ink, 1.7, pts...)
+	if fast {
+		c.shape(fastPaper, 4, pts...)
+		c.shape(fastBlue, 1.9, pts...)
+	} else {
+		c.shape(pale, 0, append(pts, b.x+b.w, b.y+b.h+5, b.x, b.y+b.h+5)...)
+		c.shape(ink, 1.7, pts...)
+	}
 	c.dot(b.x+b.w, endY, 4, white)
 	c.dot(b.x+b.w, endY, 3, blue)
 }

@@ -20,7 +20,7 @@ import (
 )
 
 // 用专属子进程隔离窗口类与 WM_QUIT，避免影响其他测试或运行中的正式程序。
-// Shell 注册和退出选择始终由本用例接管，不读写用户配置，也不发起网络请求。
+// Shell 注册和退出选择始终由本用例接管，不读写用户配置，仅连接回环测试服务。
 func TestResidentFlow(t *testing.T) {
 	if os.Getenv("CPA_CLIENT_SMOKE") != "1" {
 		t.Skip("设置 CPA_CLIENT_SMOKE=1 以验证托盘和悬浮窗")
@@ -45,7 +45,7 @@ func TestResidentFlow(t *testing.T) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	startFlowTask(t, dir, 0, now.Add(-time.Minute), false)
+	first := startFlowTask(t, dir, 0, now.Add(-time.Minute), false)
 	second := startFlowTask(t, dir, 1, now.Add(-45*time.Second), false)
 
 	runtime.LockOSThread()
@@ -242,6 +242,7 @@ func TestResidentFlow(t *testing.T) {
 		if app.following || !visible(h) {
 			t.Fatal("再次启动应恢复独立窗口")
 		}
+		exerciseFastDelivery(t, first)
 		exerciseFloatRecovery(t)
 	}
 	choice = closeCancel // 弹窗若意外触发，会取消退出而不是让测试通过。

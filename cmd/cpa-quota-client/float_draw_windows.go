@@ -27,6 +27,7 @@ const (
 )
 
 type floatView struct {
+	fast                  bool
 	snapshot              codexstats.Snapshot
 	completed             string
 	project, id, status   string
@@ -42,12 +43,15 @@ func (v floatView) label() string {
 	if v.count > 1 {
 		task += fmt.Sprintf(" %d/%d", v.index+1, v.count)
 	}
+	if v.fast {
+		task += "，加速已确认"
+	}
 	return fmt.Sprintf("%s，%s，%s。输出速度 %s TPS，缓存命中率 %s，上下文占用 %s。", title, task, v.status, v.speed, v.cache, v.context)
 }
 
 func (a *desktop) floatReading() floatView {
 	var s codexstats.Session
-	v := floatView{count: len(a.sessions)}
+	v := floatView{count: len(a.sessions), fast: a.fast.dial}
 	switch {
 	case v.count > 0:
 		v.index = a.floatIndex()
@@ -143,6 +147,17 @@ func (c *canvas) drawFloat(v floatView) {
 	if v.count == 0 {
 		ink, mark = floatMuted, floatMuted
 	}
+	value := v.centerTPS()
+	size := -22
+	for size < -12 && c.widthOf(value, size, true) > 35 {
+		size++
+	}
+	if v.fast {
+		c.dot(floatCenter, floatCenter, 19, fastPaper)
+		w := c.widthOf(value, size, true) + 2
+		c.fastField(rect{17, 16, 36, 34}, 31, .98,
+			rect{floatCenter - w/2, floatCenter + size*3/8, w, -size*3/4 + 2})
+	}
 	sweep, dots := v.gauge()
 	if sweep < 0 {
 		for i := 0; i < 12; i++ {
@@ -158,11 +173,6 @@ func (c *canvas) drawFloat(v floatView) {
 		c.cacheDot(xy[0], xy[1], dots[i], ink)
 	}
 	// 单行数字与圆心对齐，按实测字宽为四位数留出圆弧两侧的间距。
-	value := v.centerTPS()
-	size := -22
-	for size < -12 && c.widthOf(value, size, true) > 35 {
-		size++
-	}
 	c.number(rect{16, 20, 38, 30}, value, size, ink, center)
 	c.floatGlass(floatRadius, floatInset)
 }
@@ -201,6 +211,9 @@ func (c *canvas) drawFloatHint(v floatView) {
 	}
 	for i, name := range []string{"上下文", "输出速度", "缓存命中"} {
 		y := 58 + i*27
+		if i == 1 && v.fast {
+			c.box(rect{19, y, 278, 26}, 8, fastPaper)
+		}
 		c.text(rect{26, y, 61, 26}, name, 13, floatMuted, left)
 		c.number(rect{86, y, 75, 26}, values[i], -14, floatInk, right)
 		c.text(rect{164, y, 125, 26}, detail[i], 12, floatMuted, right)

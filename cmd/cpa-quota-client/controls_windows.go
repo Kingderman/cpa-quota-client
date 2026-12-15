@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"strings"
+	"time"
 	"unsafe"
 )
 
@@ -304,6 +305,9 @@ func (a *desktop) label(id int) string {
 	case id >= idStats && id <= idCache:
 		if item, ok := a.detail(); ok {
 			m := metrics(item.Snapshot)[id-idStats]
+			if id == idSpeed && a.fast.card {
+				m.title += "，加速已确认，"
+			}
 			return sessionIdentity(item, len(a.sessions) == 0) + m.title + " " + m.display() + "。查看详情"
 		}
 		return controls[id].label + "，" + a.sessionStatus
@@ -311,6 +315,9 @@ func (a *desktop) label(id int) string {
 		return a.inspect.description()
 	case isSessionRow(id):
 		if item, ok := a.sessionAt(id - idSessionRow); ok {
+			if a.fast.rows[id-idSessionRow] {
+				return sessionLabel(item, false) + "加速已确认。"
+			}
 			return sessionLabel(item, false)
 		}
 		return ""
@@ -332,6 +339,7 @@ func (a *desktop) refresh() {
 }
 
 func (a *desktop) syncControls(start, end int) {
+	a.syncFastMotion(time.Now())
 	wasLoading := a.loading
 	a.loading = true
 	defer func() { a.loading = wasLoading }()

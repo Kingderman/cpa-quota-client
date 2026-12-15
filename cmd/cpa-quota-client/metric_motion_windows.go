@@ -153,6 +153,7 @@ func (a *desktop) newMetricMotion(v *metricView) *metricMotion {
 func (a *desktop) metricSnapshot(v *metricView) *canvas {
 	screen := *a
 	screen.inspect, screen.motion, screen.hover = v, nil, 0
+	screen.fast.fastTargets = screen.fastSurfaces(time.Now(), true, false)
 	c := screen.newCanvas(rect{0, 0, pageWidth, pageHeight})
 	if c == nil {
 		return nil

@@ -26,6 +26,9 @@ type Snapshot struct {
 	HasTPS                     bool
 	History                    []float64 // 仅保留有效的可见消息速度，按时间从旧到新。
 	Status                     string
+	// 当前请求的本地匹配信息，不能发给服务器或记入配置。新一轮随快照清空。
+	ResponseHash string    `json:"-"`
+	ResponseAt   time.Time `json:"-"`
 }
 
 // 指针保留省略字段与数值 0 的区别。Codex 的 input 已包含 cached，output 已包含推理。
@@ -49,6 +52,7 @@ type event struct {
 		Completed  int64       `json:"completed_at"`
 		Error      jsonPresent `json:"error"`
 		ResponseID string      `json:"response_id"`
+		ThreadID   string      `json:"thread_id"`
 		RateLimits jsonPresent `json:"rate_limits"`
 		Window     int64       `json:"model_context_window"`
 		Info       *struct {

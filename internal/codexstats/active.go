@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // Session 表示一条主会话当前这一轮的读数。ID 是会话短标识，同一会话的新任务
@@ -112,6 +113,7 @@ func (s *session) begin(e event) {
 	s.StartedAt, s.UpdatedAt, s.turn = e.Time, e.Time, e.Payload.Turn
 	s.Project = s.initialProject
 	s.Snapshot = Snapshot{Status: running, ContextWindow: e.Payload.Window}
+	s.awaitCount, s.lastCount = false, usageStamp{}
 	s.pending = false
 }
 
@@ -119,6 +121,68 @@ func (s *session) observe(line []byte, now time.Time) {
 	var e event
 	if e.decode(line, now) {
 		s.record(e, now)
+	} else if bytes.Contains(line, []byte(`"token_usage_record"`)) {
+		s.clearResponse()
+	}
+}
+
+func (s *session) clearResponse() {
+	s.ResponseHash, s.ResponseAt, s.awaitCount = "", time.Time{}, false
+}
+
+// 只采集本轮结构化用量中的响应 ID。它不是加速证明，是否生效还要向服务器核对。
+func (s *session) observeResponse(e event) {
+	p := e.Payload
+	if p.Error {
+		s.clearResponse()
+		return
+	}
+	if e.Type == "token_usage_record" {
+		if p.ThreadID != "" && s.threadHash != ([sha256.Size]byte{}) && sha256.Sum256([]byte(p.ThreadID)) != s.threadHash {
+			s.clearResponse()
+			return
+		}
+		if e.Time.Before(s.ResponseAt) && !e.Time.IsZero() {
+			return
+		}
+		id := p.ResponseID
+		if id == "" || len(id) > 512 || strings.TrimSpace(id) != id || strings.IndexFunc(id, unicode.IsControl) != -1 || e.Time.IsZero() {
+			s.clearResponse()
+			return
+		}
+		digest := sha256.Sum256([]byte(id))
+		hash := hex.EncodeToString(digest[:])
+		if s.ResponseHash != hash {
+			s.ResponseHash, s.ResponseAt = hash, e.Time
+		}
+		s.awaitCount = true
+		return
+	}
+	if e.Type != "event_msg" {
+		return
+	}
+	switch p.Type {
+	case "error", "stream_error", "response_started", "request_started":
+		s.clearResponse()
+	case "item_started", "item_completed":
+		// 常见顺序为新消息先到、用量稍后到。绝不能让旧回执为新消息着色。
+		if p.Item.Type == "AgentMessage" || p.Item.Type == "Reasoning" {
+			s.clearResponse()
+		}
+	case "token_count":
+		if p.Info == nil || p.Info.Last == nil {
+			return
+		}
+		u := p.Info.Last
+		stamp := usageStamp{input: countOrMissing(u.Input), cached: countOrMissing(u.Cached), output: countOrMissing(u.Output), used: countOrMissing(u.Total), total: -1}
+		if p.Info.Total != nil {
+			stamp.total = countOrMissing(p.Info.Total.Total)
+		}
+		if !s.awaitCount && stamp != s.lastCount {
+			// 只有旧格式用量的新请求没有可用于匹配的 ID。
+			s.clearResponse()
+		}
+		s.awaitCount, s.lastCount = false, stamp
 	}
 }
 
@@ -143,6 +207,8 @@ func (s *session) record(e event, now time.Time) {
 		if e.success() && !e.Time.IsZero() {
 			s.Status, s.UpdatedAt = finished, e.Time
 			s.endOffset = s.offset
+		} else {
+			s.clearResponse()
 		}
 		return
 	}
@@ -157,6 +223,7 @@ func (s *session) record(e event, now time.Time) {
 		if e.Payload.End > 0 && time.UnixMilli(e.Payload.End).Before(s.StartedAt) {
 			return
 		}
+		s.observeResponse(e)
 		s.apply(e, now)
 	}
 }

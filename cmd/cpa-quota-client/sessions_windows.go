@@ -132,6 +132,7 @@ func (a *desktop) setSessions(items []codexstats.Session, status string, recent 
 }
 
 func (a *desktop) acceptSessions(s sessionSample) {
+	a.observeFastStatus(s)
 	items, status, recent := s.items, s.status, s.recent
 	terminal := recent
 	changed := false
@@ -157,6 +158,9 @@ func (a *desktop) acceptSessions(s sessionSample) {
 		a.sessionPage = max(0, min(a.sessionPage, a.sessionPages()-1))
 	}
 	a.updateSessions()
+	if a.page != overview {
+		a.syncFastMotion(time.Now())
+	}
 	if a.floatVisible() {
 		a.refreshFloat()
 	}
