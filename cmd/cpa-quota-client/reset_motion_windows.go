@@ -6,6 +6,8 @@ import (
 )
 
 const (
+	// 轨道、主星和字轮共享相位，组合播放时统一拉长节奏。
+	resetPlayback = 5200 * time.Millisecond
 	resetDuration = 3200 * time.Millisecond
 	resetContact  = 2100 * time.Millisecond
 	resetBurst    = 700 * time.Millisecond
@@ -65,7 +67,13 @@ func resetEase(p float64) float64 {
 }
 
 func resetTravel(run float64) float64 {
-	return math.Pow(max(0., (run-1./3)*1.5), 2.45)
+	return math.Pow(min(1., max(0., (run-.48)/.52)), 1.93)
+}
+
+// 星核先在落点展开，随后光面从新余额处扫回左端，末段减速。
+func resetRefill(impact float64) float64 {
+	t := min(1., max(0., (impact-.045)/.68))
+	return 1 - math.Pow(1-t, 1.48)
 }
 
 // 前段保留蓄力时间，冲刺一直加速到接触点。只有撞击后的回波减速。
@@ -75,9 +83,9 @@ func (r *resetEffect) state(p float64) trackState {
 	run := min(1., elapsed/float64(resetContact))
 	travel := resetTravel(run)
 	hit := max(0., (elapsed-float64(resetContact))/float64(resetDuration-resetContact))
-	pull := math.Sin(math.Pi * min(1., run*1.55))
-	beat := 2 * math.Pi * (run + 4*run*run)
-	// 碰撞前把星光压成一线，在终点停约 30 毫秒，给随后张开的光波留出反差。
+	pull := math.Sin(math.Pi * min(1., run*1.45))
+	beat := 2 * math.Pi * (1.5*run + 5.5*run*run)
+	// 碰撞前把星光压成一线，在终点略作停顿，给随后张开的光波留出反差。
 	compress := resetEase((run-.944)/.056) * (1 - resetEase((hit-.027)/.05))
 	kick := max(0., hit-.027)
 	recoil := resetEase(kick/.064) * math.Exp(-5*kick)
@@ -90,13 +98,13 @@ func (r *resetEffect) state(p float64) trackState {
 		field.end = trackTint(field.end, 0x192572, .8*compress)
 		s.appearance = &field
 	}
-	s.lift = -2.6*pull + 1.6*travel*(1-resetEase(hit/.1)) - 8.6*compress + 3.2*recoil*math.Cos(7*math.Pi*(kick-.065))
-	s.shake = (1-travel)*run*1.6*math.Sin(beat*1.8) + 2.7*recoil*math.Sin(10*math.Pi*(kick-.065))
-	s.light = 1 - resetEase(hit)
+	s.lift = -(2.5+.9*math.Cos(beat))*pull + 1.6*travel*(1-resetEase(hit/.1)) - 8.6*compress + 3.2*recoil*math.Cos(7*math.Pi*(kick-.065))
+	s.shake = (1-travel)*run*1.28*math.Sin(beat*1.25) + 2.7*recoil*math.Sin(10*math.Pi*(kick-.065))
+	s.light = 1 - resetRefill(kick)
 	if !r.sweep {
 		s.light *= travel
 	}
-	s.power = resetEase(run/.86) * (.88 + .12*math.Cos(beat)) * (1 - resetEase(hit))
+	s.power = resetEase(run/.77) * (.83 + .17*math.Cos(beat)) * (1 - resetEase((hit-.36)/.54))
 	s.power *= 1 - .85*compress
 	s.ripple = 1.85 * s.power
 	s.impact = kick
@@ -111,7 +119,12 @@ func (r *resetEffect) render(c, base *canvas, area rect, p float64) bool {
 	c.box(area, 0, white)
 	c.drawBalanceTrack(r.track, s)
 	if charge := p * float64(resetDuration) / float64(resetContact); r.to > 0 && charge > 0 && charge < 1 {
-		c.resetLights(r.track, 0).gather(s, charge)
+		// 根据起点选择来光方向，主星经过轨道中点时不换向。
+		from := r.from
+		if !r.sweep {
+			from = r.to
+		}
+		c.resetLights(r.track, 0).gather(s, charge, from > 55)
 	}
 	return true
 }

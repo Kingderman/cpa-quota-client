@@ -7,15 +7,21 @@ import (
 	"unsafe"
 )
 
-// 每个停靠点都是同一进度下的读数。大跨度时跳过中间号码，避免低位每帧闪烁。
+// 只在初始化时采样各位的变化顺序，播放时按连续角度取字。
 const reelStops = 16
 
 type resetReel struct {
 	from, to string
 	frames   [reelStops + 1]string
 	times    [reelStops + 1]float64
+	wheels   []reelWheel
 	glyph    [128]reelGlyph
 	height   int
+}
+
+type reelWheel struct {
+	start, steps float64
+	onset, stop  float64
 }
 
 type reelGlyph struct {
@@ -26,7 +32,11 @@ type reelGlyph struct {
 // 数字动效只使用可比较的前后读数。中间帧不写回查询结果和控件可访问名称。
 func (a *desktop) newResetCelebration(before panelReading) *metricMotion {
 	m := a.newResetMotion(before)
-	if m == nil || !m.reset.sweep {
+	if m == nil {
+		return nil
+	}
+	m.duration = resetPlayback
+	if !m.reset.sweep {
 		return m
 	}
 	amount, pct := before.totalBalance()
@@ -82,10 +92,46 @@ func (r *resetReel) prepare() bool {
 		}
 		r.frames[i] = digits
 	}
+	// 只用第一次变化的先后错开起转，高位不必等待进位。
+	old, next := r.frames[0], r.frames[reelStops]
+	added := len(next) - len(old)
+	full := added > 0 && strings.HasSuffix(r.to, "%") && w1 == "100"
+	r.wheels = make([]reelWheel, len(next))
+	for i := range next {
+		if next[i] == '.' {
+			continue
+		}
+		start := 0
+		if i >= added {
+			start = int(old[i-added] - '0')
+		}
+		onset := .24
+		for k, v := range r.frames {
+			j := i + len(v) - len(next)
+			if j >= 0 && (i < added || int(v[j]-'0') != start) {
+				onset = .11 + .13*r.times[k]
+				break
+			}
+		}
+		end := int(next[i] - '0')
+		lane := float64(i) / float64(max(1, len(next)-1))
+		w := reelWheel{
+			start: float64(start), steps: float64(20 + (end-start+10)%10),
+			onset: onset, stop: .90 + .135*lane,
+		}
+		// 满额时百位由空白滑入，其余各位同时收拢，避免提前出现超过 100% 的读数。
+		if full {
+			w.stop = .982 + .025*(1-lane)
+			if i == 0 {
+				w = reelWheel{steps: 1, onset: .864, stop: 1.014}
+			}
+		}
+		r.wheels[i] = w
+	}
 	return true
 }
 
-// 一次栅格化原生字体，逐帧只移动字形蒙版；不缩放文字，也不保留整页截图。
+// 一次栅格化原生字体，逐帧只采样字形蒙版，避免反复创建字体和整页截图。
 func (c *canvas) newReel(from, to string, size, width, height int) *resetReel {
 	r := &resetReel{from: from, to: to, height: height}
 	if !r.prepare() {
@@ -129,13 +175,13 @@ func (c *canvas) quotaNumber(b rect, text string, size int, tone color, align in
 		r := m.reset.amount
 		if strings.HasSuffix(text, "%") {
 			r = m.reset.percent
-			if r != nil && align == right && m.reset.state(m.progress).pct <= 10 {
-				tone = red
+			if r != nil && align == right && m.reset.from <= 10 {
+				tone = trackTint(red, tone, resetEase((m.progress-.18)/.24))
 			}
 		}
 		if r != nil && r.to == text {
 			run := m.progress * float64(resetDuration) / float64(resetContact)
-			if run <= r.times[0] {
+			if run <= .12 {
 				c.number(b, r.from, c.fitNumber(r.from, size, b.w-2), tone, align)
 				return
 			}
@@ -148,13 +194,37 @@ func (c *canvas) quotaNumber(b rect, text string, size int, tone color, align in
 	c.number(b, text, size, tone, align)
 }
 
-func (r *resetReel) draw(c *canvas, b rect, tone color, run float64, align int) {
-	n := 1
-	for n < reelStops && r.times[n] < run {
-		n++
+// 每列只启动、刹车各一次。对平滑速度曲线积分，数字经过正中时不减速。
+func reelMotion(t float64) (distance, speed float64) {
+	const up, down = .36, .44
+	const norm = 1 - (up+down)*.5
+	t = min(1., max(0., t))
+	if t < up {
+		u := t / up
+		return up * u * u * u * (1 - .5*u) / norm, resetEase(u) / norm
 	}
-	t := min(1., (run-r.times[n-1])/(r.times[n]-r.times[n-1]))
-	old, next := r.frames[n-1], r.frames[n]
+	if t > 1-down {
+		u := (1 - t) / down
+		return 1 - down*u*u*u*(1-.5*u)/norm, resetEase(u) / norm
+	}
+	return (t - up*.5) / norm, 1 / norm
+}
+
+// 位数较多的金额同样在短时间内依次停稳。只把落点当读数，旋转经过的字形不作金额解释。
+func (w reelWheel) at(run float64) (position, speed, bounce float64) {
+	dist, speed := reelMotion((run - w.onset) / (w.stop - w.onset))
+	if run > w.stop {
+		age := (run - w.stop) / .108
+		if age < 1 {
+			bounce = .066 * math.Sin(age*math.Pi*2) * math.Exp(-3.7*age) * (1 - age)
+		}
+	}
+	// 曝光随实际转速变化，只有一格行程的百位仍能看清。
+	return w.start + w.steps*dist, min(1., speed*w.steps/(56*(w.stop-w.onset))), bounce
+}
+
+func (r *resetReel) draw(c *canvas, b rect, tone color, run float64, align int) {
+	old, next := r.frames[0], r.frames[reelStops]
 	added := len(next) - len(old)
 	box := c.pixelBounds(b)
 	c.finishGraphics()
@@ -168,19 +238,20 @@ func (r *resetReel) draw(c *canvas, b rect, tone color, run float64, align int) 
 	}
 	// 字轮在两侧向内弯曲。在物理像素之间插值，末帧恢复原尺寸和基线。
 	clip := box.x
-	paint := func(ch byte, x int, offset, alpha float64) {
+	paint := func(ch byte, x int, offset, alpha, speed float64) {
 		g := r.glyph[ch]
 		if alpha <= 0 || x+g.w <= clip || x+g.w > box.x+box.w {
 			return
 		}
 		rotation := min(1., math.Abs(offset)/step)
-		alpha *= 1 - resetEase((rotation-.58)/.40)
+		alpha *= (1 - resetEase((rotation-.57)/.4)) * (1 - .23*speed)
 		if alpha <= 0 {
 			return
 		}
 		cy := float64(height) * .54
 		radius := step * .64
-		bend := resetEase(rotation / .32)
+		bend := max(.94*speed, resetEase(rotation/.38))
+		blur := .045 * step * speed
 		for y := 0; y < box.h; y++ {
 			dy := float64(y) - cy
 			sy := float64(y) - offset
@@ -198,12 +269,22 @@ func (r *resetReel) draw(c *canvas, b rect, tone color, run float64, align int) 
 			}
 			row := int(sy)
 			mix := sy - float64(row)
+			// 曝光两端也用亚像素采样，减速时笔画的边缘不会逐像素跳变。
+			blend := blur > 0 && sy >= blur && sy+blur < float64(height-1)
+			top, bottom := int(sy-blur), int(sy+blur)
+			t0, t1 := sy-blur-float64(top), sy+blur-float64(bottom)
 			dstIdx := (box.y+y)*c.width + x
 			for col := max(0, clip-x); col < g.w; col++ {
 				idx := row*g.w + col
 				lo, hi := g.mask[idx], g.mask[idx+g.w]
-				if lo|hi != 0 {
-					mask := float64(lo)*(1-mix) + float64(hi)*mix
+				mask := float64(lo)*(1-mix) + float64(hi)*mix
+				if blend {
+					i, j := top*g.w+col, bottom*g.w+col
+					head := float64(g.mask[i])*(1-t0) + float64(g.mask[i+g.w])*t0
+					tail := float64(g.mask[j])*(1-t1) + float64(g.mask[j+g.w])*t1
+					mask = .5*mask + .25*(head+tail)
+				}
+				if mask > 0 {
 					dst[dstIdx+col] = uint32(trackTint(white, tone, a*mask/255).argb())
 				}
 			}
@@ -212,42 +293,42 @@ func (r *resetReel) draw(c *canvas, b rect, tone color, run float64, align int) 
 	w := r.glyph['0'].w
 	x := box.x
 	if strings.HasPrefix(r.to, "$") {
-		paint('$', x, 0, 1)
+		paint('$', x, 0, 1, 0)
 		x += r.glyph['$'].w
 	} else if align == right {
 		x += box.w - r.glyph['%'].w
-		paint('%', x, 0, 1)
+		paint('%', x, 0, 1, 0)
 		for i := range next {
 			x -= r.glyph[next[i]].w
 		}
 	}
 	clip = max(x, box.x)
+	// 新增的高位仅展开一次，转动期间小数点和货币符号保持稳定。
+	open := resetEase((run - .19) / .12)
 	if align == left {
-		x -= int(math.Round(float64(added*w) * (1 - resetEase(t))))
-	}
-	bounce := 0.
-	if run >= 1 {
-		age := (run - 1) * resetContact.Seconds()
-		bounce = -step * .115 * math.Sin(30*age) * math.Exp(-10*age) * (1 - resetEase((age-.18)/.15))
+		x -= int(math.Round(float64(added*w) * (1 - open)))
 	}
 	for i := range next {
 		ch := next[i]
 		if ch == '.' {
-			paint(ch, x, 0, 1)
+			paint(ch, x, 0, 1, 0)
 		} else {
-			spin := resetEase((t - .14*float64(i)/float64(len(next))) / .86)
+			pos, speed, bounce := r.wheels[i].at(run)
+			whole := int(pos)
+			f := pos - float64(whole)
+			a := 1.
 			if i < added {
-				paint(ch, x, step*(1-spin)+bounce, spin)
-			} else if old[i-added] == ch {
-				paint(ch, x, bounce, 1)
-			} else {
-				paint(old[i-added], x, -step*spin, 1)
-				paint(ch, x, step*(1-spin)+bounce, 1)
+				a = open * min(1., pos)
 			}
+			// 新槽位从空白开始，避免展开时出现半个前导零。
+			if i >= added || whole > 0 {
+				paint(byte('0'+whole%10), x, -step*(f+bounce), a, speed)
+			}
+			paint(byte('0'+(whole+1)%10), x, step*(1-f-bounce), a, speed)
 		}
 		x += r.glyph[ch].w
 	}
 	if align == left && strings.HasSuffix(r.to, "%") {
-		paint('%', x, 0, 1)
+		paint('%', x, 0, 1, 0)
 	}
 }

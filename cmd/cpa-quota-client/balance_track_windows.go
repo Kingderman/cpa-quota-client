@@ -135,8 +135,8 @@ func (c *canvas) drawBalanceTrack(b rect, s trackState) {
 	glowX := starX * s.light
 	flare := resetEase(s.impact/.13) * (1 - resetEase(s.impact))
 	// 只点亮已经填充的部分。窄亮边先扫过，较宽的蓝白余辉随后消散。
-	front := fill * math.Pow(max(0., 1-s.impact/.44), 2)
-	flash := resetEase(s.impact/.034) * (1 - resetEase((s.impact-.12)/.33))
+	front := starX * (1 - resetRefill(s.impact))
+	flash := resetEase(s.impact/.072) * (1 - resetEase((s.impact-.70)/.27))
 	nebula := min(1., (field.density-8)/44)
 	comet := s.meteor(fill, .03, -3.5, 1)
 	if s.phase >= .5 {
@@ -188,10 +188,12 @@ func (c *canvas) drawBalanceTrack(b rect, s trackState) {
 				arc = 11 * math.Sin(d/62) * math.Cos(d/137+angle)
 				wake = s.power * bell(d/166)
 				echo = flare * bell((d+92*math.Sin(math.Pi*s.impact))/32)
-				if flash > 0 {
-					shock = flash * bell((x-front)/47)
-					afterglow = flash * resetEase((x-front+62)/96)
-				}
+			}
+			if flash > 0 {
+				// 光波前方压暗，后方保留亮度，直到整段余额重新点亮后再一起回落。
+				afterglow = flash * resetEase((x-front+38)/74)
+				col = trackTint(col, 0x061950, .65*(flash-afterglow))
+				shock = flash * (.62*bell((x-front)/12) + .38*bell((x-front)/41))
 			}
 		}
 		for j := max(0, int(top)); j < min(c.height, int(math.Ceil(bottom))); j++ {
@@ -219,8 +221,9 @@ func (c *canvas) drawBalanceTrack(b rect, s trackState) {
 					tone = trackTint(tone, white, core*(.54*bell(y/5)+.36*bell(y/1.5)))
 				}
 				if flash > 0 {
-					tone = trackTint(tone, 0x4bbfff, afterglow*.66)
-					tone = trackTint(tone, white, shock*.85+afterglow*(.86*bell(y/4.4)+.19*bell(y/10)))
+					tone = trackTint(tone, 0x118aff, afterglow*.50)
+					tone = trackTint(tone, 0x55e3ff, afterglow*(.18+.48*bell((y-ridge)/7)))
+					tone = trackTint(tone, white, shock*(.59+.41*bell(y/7))+afterglow*(.30*bell((y-ridge)/2.2)+.18*bell(y/6)))
 				}
 				if fill >= 22 {
 					tone = trackTint(tone, white, (.34+.08*pulse+.44*flare)*starGlow*bell(y/5)+(.21+.46*flare)*bell((x-starX)/33)*bell(y/1.1))
@@ -302,7 +305,6 @@ func (c *canvas) drawBalanceTrack(b rect, s trackState) {
 			star(glowX-d, y, r, a*(1-fade), i%5 == 0)
 			star(glowX+d, -y, r, a*fade, i%5 == 0)
 		}
-		star(glowX, 0, 6+5*flare, s.power*resetEase(s.impact/.1), true)
 	}
 	star(starX, 0, field.radius+.6*pulse+4*flare, 1, true)
 	star(starX-12, -5, 3.5-.5*pulse, min(1., (field.density-31)/17), true)
