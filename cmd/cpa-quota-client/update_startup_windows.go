@@ -65,31 +65,44 @@ func (a *desktop) collectStartupUpdate() {
 		s.cancel, s.replies, s.release = nil, nil, release
 	default:
 	}
-	if s.release == nil || s.prompting || !a.canOfferStartupUpdate() || !a.mainVisible() {
+	if s.release == nil || !a.mainVisible() {
 		return
+	}
+	release := a.confirmStartupUpdate(a.askStartupUpdate)
+	if release == nil || !a.mainVisible() {
+		return
+	}
+	// Show download progress and errors in the same place as a tray-initiated update.
+	a.changePage(settings, "")
+	a.runUpdate("正在下载并校验 "+release.Tag+"…", func(ctx context.Context, report func(updateResult)) {
+		stageUpdate(ctx, release, report)
+	})
+}
+
+// Return a release only for a single explicit Yes on the still-current source.
+// The modal message loop can process other checks, shutdown or settings changes.
+func (a *desktop) confirmStartupUpdate(ask func(string) bool) *clientupdate.Release {
+	s := &a.update.startup
+	if s.release == nil || s.source != a.updateSource || s.prompting || !a.canOfferStartupUpdate() {
+		return nil
 	}
 	s.prompting = true
 	release := s.release
-	accepted := a.askStartupUpdate(release.Tag)
+	accepted := ask(release.Tag)
 	s.prompting = false
-	// The modal message loop can process shutdown or settings changes.
 	if s.release != release || s.source != a.updateSource {
-		return
+		return nil
 	}
 	a.cancelStartupUpdate()
 	if accepted && a.canOfferStartupUpdate() {
-		// Use the same settings readout as a tray-initiated update so the
-		// user can see download progress and failures before the restart.
-		a.changePage(settings, "")
-		a.runUpdate("正在下载并校验 "+release.Tag+"…", func(ctx context.Context, report func(updateResult)) {
-			stageUpdate(ctx, release, report)
-		})
+		return release
 	}
+	return nil
 }
 
 func (a *desktop) canOfferStartupUpdate() bool {
 	return !a.update.busy && !a.tray.disposed && !a.tray.asking && !a.tray.menu &&
-		!a.banked.confirming && !a.banked.writePending() && !a.updateHasUnsavedSettings()
+		a.motion == nil && a.priceMotion == nil && !a.banked.confirming && !a.banked.writePending() && !a.updateHasUnsavedSettings()
 }
 
 func (a *desktop) askStartupUpdate(tag string) bool {

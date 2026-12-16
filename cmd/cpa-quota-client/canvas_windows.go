@@ -140,10 +140,14 @@ func (a *desktop) paint(h uintptr) {
 	if a.motion != nil && a.motion.paint(dc, rect{0, 0, pageWidth, pageHeight}) {
 		return
 	}
-	if a.paintFastSummary(dc, ps.Paint) {
+	if a.paintFastSession(dc, ps.Paint) {
 		return
 	}
-	if c := a.newCanvas(rect{0, 0, pageWidth, pageHeight}); c != nil {
+	bounds := rect{0, 0, pageWidth, pageHeight}
+	if a.mini() {
+		bounds = rect{0, 0, miniWidth, miniHeight}
+	}
+	if c := a.newCanvas(bounds); c != nil {
 		c.drawPage()
 		c.commit(dc)
 	}
@@ -159,7 +163,7 @@ func (a *desktop) ownerDraw(lp uintptr) uintptr {
 	if id < idHome || id >= idEnd || item.Hwnd != a.handles[id] {
 		return 0
 	}
-	if a.motion != nil && id >= idQuery && id <= idQuota && a.motion.paint(item.DC, a.controlBounds(id)) {
+	if a.motion != nil && (a.motion.entrance.w > 0 || id == idSessionPick || id == idMode || id >= idQuery && id <= idQuota) && a.motion.paint(item.DC, a.controlBounds(id)) {
 		return 1
 	}
 	if c := a.newCanvas(a.controlBounds(id)); c != nil {
@@ -214,6 +218,11 @@ const (
 )
 
 func (c *canvas) widthOf(text string, size int, latin bool) int {
+	return (c.textPixels(text, size, latin)*96 + c.dpi - 1) / c.dpi
+}
+
+// 数字轮逐位排版时保留字体实际步长，避免每一位都取整产生累计偏移。
+func (c *canvas) textPixels(text string, size int, latin bool) int {
 	prev := c.useFont(size, latin)
 	defer selectObject.Call(c.dc, prev)
 	s, err := windows.UTF16FromString(text)
@@ -222,7 +231,7 @@ func (c *canvas) widthOf(text string, size int, latin bool) int {
 	}
 	var extent [2]int32
 	textExtent.Call(c.dc, uintptr(unsafe.Pointer(&s[0])), uintptr(len(s)-1), uintptr(unsafe.Pointer(&extent[0])))
-	return (int(extent[0])*96 + c.dpi - 1) / c.dpi
+	return int(extent[0])
 }
 
 func (c *canvas) text(b rect, s string, size int, ink color, align int) {

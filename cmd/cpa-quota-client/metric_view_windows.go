@@ -21,7 +21,8 @@ type metricView struct {
 func (a *desktop) openMetric(tab int) {
 	opening := a.inspect == nil
 	if opening {
-		item, _ := a.detail()
+		a.pinMiniTask()
+		item, _ := a.currentTask()
 		a.inspect = &metricView{task: item}
 		a.inspect.follow(a.sessions, a.recent)
 	}
@@ -33,7 +34,9 @@ func (a *desktop) openMetric(tab int) {
 	} else {
 		a.stopMetricMotion()
 	}
-	a.updateSessions()
+	if a.hwnd != 0 {
+		a.refresh()
+	}
 	id := tab
 	if a.shown(idTrend) && a.enabled(idTrend) {
 		id = idTrend
@@ -56,8 +59,12 @@ func (a *desktop) closeMetric() {
 		}
 	}
 	a.startMetricMotion(v, true)
-	a.updateSessions()
-	if a.listing() {
+	if a.hwnd != 0 {
+		a.refresh()
+	}
+	if a.mini() && v.tab == idContextTab {
+		a.focus(idMode)
+	} else if !a.mini() && a.listing() {
 		a.focus(idSessionRow)
 	} else {
 		a.focus(idStats + v.tab - idContextTab)

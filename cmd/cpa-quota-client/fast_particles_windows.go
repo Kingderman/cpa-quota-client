@@ -1,122 +1,140 @@
 package main
 
-import (
-	"math"
-	"unsafe"
-)
+import "math"
 
-const (
-	fastInk   color = 0x09479e
-	fastBlue  color = 0x0866e4
-	fastPaper color = 0xf0f7ff
-)
-
-// 所有轨迹固定相位和种子，速度按远近分层。每四秒恰好走完整数次，
-// 越过视口后才重生，所以掉帧、重复绘制和循环预览不会闪跳。
-type fastRay struct {
-	phase, cycles float64
-	source, slope float64
-	depth         float64
-	tint          color
+// 两侧逐渐融入白底，中段保持平缓。按整行宽度归一化，窄窗和会话列表共用同一过渡。
+func (l starLights) fadeBand(tone color) {
+	p := l.clip
+	left, right := max(0, p.x), min(l.stride, p.x+p.w)
+	top, bottom := max(0, p.y), min(l.height, p.y+p.h)
+	if left >= right || top >= bottom {
+		return
+	}
+	row := l.data[top*l.stride+left : top*l.stride+right]
+	for i := range row {
+		u := 2*float64(i+left-p.x)/float64(max(1, p.w-1)) - 1
+		row[i] = uint32(trackTint(white, tone, 1-u*u*u*u).argb())
+	}
+	for j := top + 1; j < bottom; j++ {
+		copy(l.data[j*l.stride+left:j*l.stride+right], row)
+	}
 }
 
-var fastRays = func() (rays [43]fastRay) {
-	hues := [...]color{0x317eff, 0x079de9, 0x7256fa, 0x0f59ff, 0x20beda}
-	for i := range rays {
-		// 三组低差异序列避免小面积内的粒子成团或同时消失。
-		n := float64(i)
-		depth := math.Mod(n*.41421356237+.43, 1)
-		y := math.Mod(n*.754877666+.16, 1)
-		rays[i] = fastRay{
-			phase:  math.Mod(n*.618033989+.07, 1),
-			cycles: 3 + math.Floor(8*depth),
-			source: .44 + .44*math.Mod(n*.302775638, 1),
-			slope:  1.06*y - .71,
-			depth:  depth,
-			tint:   hues[i%len(hues)],
-		}
-	}
-	return
-}()
+// 概览的项目、速度、缓存是独立的原生控件，连同父窗口间隙共用整行坐标。
+func fastSessionBounds() rect {
+	first, last := controls[idSessionPick].bounds, controls[idCache].bounds
+	return rect{first.x, first.y, last.x + last.w - first.x, first.h}
+}
 
-// 直接在本控件的 32 位 DIB 上混合短尾光轨。每条线只访问周围几行像素，
-// 不分配每粒子的画笔或额外位图，也不采集桌面。背景在数字区域前渐隐。
-func (c *canvas) fastField(b rect, count int, strength float64, protect rect) {
+func overviewTrend() rect {
+	b := controls[idSpeed].bounds
+	return rect{b.x + 119, b.y + b.h/2 - 9, 58, 18}
+}
+
+func (c *canvas) fastBackdrop(b, trend rect, hot bool) {
+	depth := .13
+	if hot {
+		depth = .17
+	}
+	l := c.starLights(b)
+	l.fadeBand(trackTint(white, fastBlue, depth))
+	x, y, w, h := float64(b.x), float64(b.y), float64(b.w), float64(b.h)
+	phase := 0.
+	if c.fast.running {
+		phase = math.Mod(c.fast.seconds, 4) / 4
+	}
+	pulse := func(t float64) float64 {
+		return resetEase(1 - math.Abs(2*math.Mod(t, 1)-1))
+	}
+	// 逐像素淡出，长尾经过折线时也不会盖住采样点。概览单独避让闪电和速度标题。
+	quiet := trend.inset(-5)
+	single := !c.mini() && !c.listing()
+	label := float64(controls[idSpeed].bounds.x)
+	l.mask = func(x, y float64) float64 {
+		d := max(float64(quiet.x)-x, x-float64(quiet.x+quiet.w), float64(quiet.y)-y, y-float64(quiet.y+quiet.h))
+		if single {
+			d = min(d, max(label-x, x-label-108))
+		}
+		return resetEase(d / 10)
+	}
+	for i := range max(6, b.w*b.h/550) {
+		k := float64(i)
+		u := .035 + .93*math.Mod(.61803399*k+.23, 1)
+		sx := x + w*u + 4*(pulse(phase+.37*k)-.5)
+		sy := y + h*(.10+.8*math.Mod(.75487767*k+.16, 1))
+		glint := pulse(phase*float64(1+i%3) + .41421356*k)
+		star := i%7 == 0
+		r := 1. + .8*glint
+		if star {
+			r = 1.8 + 1.6*glint
+		}
+		l.glow(sx, sy, r, r, .22+.68*glint, white, star)
+	}
 	if !c.fast.running {
 		return
 	}
-	p := c.pixelBounds(b)
-	if p.w < 2 || p.h < 2 || p.x < 0 || p.y < 0 || p.x+p.w > c.width || p.y+p.h > c.height {
-		return
+	// 流星分布在整条会话栏内，靠近文字中线时降低亮度。
+	span := w - 20
+	for i := range 4 + b.w/200 {
+		k := float64(i)
+		u := math.Mod(phase*float64(2+i%3)+.381966*k, 1)
+		travel := span * u * (.72 + .28*u)
+		head := x + 10 + travel
+		v := .10 + .80*math.Mod(.618034*k+.06, 1)
+		rise := h * (.055 + .075*math.Mod(.414214*k, 1))
+		sy := y + h*v + (.5-u)*rise
+		length := min(travel, (.24-.057*float64(i%3))*min(330., span))
+		a := resetEase(u/.15) * resetEase((1-u)/.2) * (.45 + .55*resetEase(math.Abs(v-.5)/.38))
+		r := .65 + .25*math.Mod(k*.72, 1)
+		tint := white
+		if i%3 == 2 {
+			tint = trackTint(white, fastBlue, .40)
+		}
+		l.ray(head, sy, -length, rise*length/span, r, .68*a, tint)
+		l.glow(head, sy, 2.7*r, 2.7*r, .86*a, tint, i%2 == 0)
 	}
-	c.finishGraphics()
-	floatFlush.Call()
-	guard := c.pixelBounds(protect)
-	pixels := unsafe.Slice((*uint32)(c.pixels), c.width*c.height)
-	w, h := float64(p.w), float64(p.h)
-	scale := float64(c.dpi) / 96
-	for _, ray := range fastRays[:count] {
-		phase := math.Mod(ray.phase+c.fast.seconds*ray.cycles/4, 1)
-		// 越接近观察者，速度越快、余辉越长。
-		x1 := w * (.36*phase + 1.12*phase*phase)
-		length := w * (.06 + .37*phase*ray.depth)
-		x0 := x1 - length
-		radius := (.62 + .86*ray.depth*phase) * scale
-		halo := 3.5 * radius
-		gain := strength * (.37 + .65*ray.depth)
-		for x := max(0, int(x0)); x < min(p.w, int(x1+halo+1)); x++ {
-			dx := float64(x) + .5
-			y1 := (ray.source + ray.slope*dx/w) * h
-			a := max(0., min(1., (dx-x0)/length))
-			// 光尾、边缘羽化。面向移动方向的亮点先于渐隐尾迹。
-			edge := min(1., dx/(.32*w), (w-dx)/(.14*w), y1/(.09*h), (h-y1)/(.09*h))
-			if edge <= 0 {
+}
+
+func (c *canvas) fastDial() {
+	l := c.starLights(rect{floatInset, floatInset, 2 * floatRadius, 2 * floatRadius})
+	phase := 0.
+	if c.fast.running {
+		phase = math.Mod(c.fast.seconds, 4) * math.Pi / 2
+	}
+	// 与玻璃盘面共用物理圆心。波纹只在最外侧四个逻辑像素内起伏，和额度弧留出白边。
+	for j := range c.height {
+		y := (float64(j) + .5 - float64(c.height)/2) / l.scale
+		for i := range c.width {
+			x := (float64(i) + .5 - float64(c.width)/2) / l.scale
+			d2 := x*x + y*y
+			if d2 < 25*25 || d2 > 31*31 {
 				continue
 			}
-			head := max(0., dx-x1)
-			shine := gain * a * a * edge
-			for y := max(0, int(y1-halo)); y < min(p.h, int(y1+halo+1)); y++ {
-				dy := float64(y) + .5 - y1
-				distance := (dy*dy + head*head) / (radius * radius)
-				opacity := max(0., 1-distance)*.8 + .21*max(0., 1-distance/12.25)
-				// 头部有更亮的粒子核心，尾部则逐渐变细。
-				dxHead := dx - x1
-				opacity += .42 * max(0., 1-(dy*dy+dxHead*dxHead)/(2.5*radius*radius))
-				// 数字和采样时间附近保留一圈柔和的净空。
-				if guard.w > 0 {
-					ix, iy := p.x+x-guard.x, p.y+y-guard.y
-					gap := max(-ix, ix-guard.w, -iy, iy-guard.h)
-					opacity *= min(1., float64(gap)/(scale*5))
-				}
-				if opacity <= 0 {
-					continue
-				}
-				k := (p.y+y)*c.width + p.x + x
-				pixels[k] = fastBlend(pixels[k], uint32(ray.tint), uint32(min(255., 255*shine*opacity)))
-			}
+			angle := math.Atan2(y, x)
+			edge := floatRadius - math.Sqrt(d2)
+			wave := 3.05 + .66*math.Cos(3*angle-2*phase) + .35*math.Cos(2*angle-3*phase)
+			light := .45 + .19*math.Cos(2*angle-2*phase) + .08*math.Cos(angle-phase)
+			crest := 1.45 + .78*math.Cos(3*angle-2*phase+.8)
+			a := light * resetEase((wave-edge)*l.scale+.5) * (1 - .77*bell((edge-crest)/.56))
+			l.mix(i, j, 0, 0, a, fastBlue)
 		}
 	}
-}
-
-// DIB 的内存字节序为 BGRA，GDI+ 完成后在不透明底色上按通道插值。
-func fastBlend(dst, src, a uint32) uint32 {
-	const rb = 0xff00ff
-	const g = 0xff00
-	mixRB := ((src&rb)*a + (dst&rb)*(256-a)) >> 8 & rb
-	mixG := ((src&g)*a + (dst&g)*(256-a)) >> 8 & g
-	return 0xff000000 | mixRB | mixG
-}
-
-func (c *canvas) drawFastSummary(name, value string) {
-	b := fastSummaryBounds
-	c.frame(b, cardRadius, 0xb5d7ff, fastPaper)
-	unitX := b.x + 24 + c.widthOf(value, -30, true)
-	start := max(b.x+136, unitX+c.widthOf("TPS", -16, true)+5)
-	c.fastField(rect{start, b.y + 7, b.x + 245 - start, 72}, 32, 1.08, rect{})
-	c.icon("priorityBolt", b.x+26, 157, fastBlue)
-	c.text(rect{b.x + 42, 143, 185, 28}, name, -14, ink, left)
-	c.number(rect{b.x + 18, 168, 180, 42}, value, -30, ink, left)
-	if value != "—" {
-		c.number(rect{unitX, 174, 58, 36}, "TPS", -16, body, left)
+	if !c.fast.running {
+		return
+	}
+	// 每颗流星沿圆内的一条弦加速，尾迹不越过入点。靠近读数的两条轨道降低亮度。
+	const dx, dy = .8660254, -.5
+	for i, offset := range [...]float64{-18, 11, -4, 18, 4, -11} {
+		k := float64(i)
+		t := math.Mod(.61803399*k+c.fast.seconds*float64(6+i%3)/4, 1)
+		reach := math.Sqrt(27*27 - offset*offset)
+		run := 2 * reach * t * (.6 + .4*t)
+		x := floatCenter + dx*(run-reach) - dy*offset
+		y := floatCenter + dy*(run-reach) + dx*offset
+		a := resetEase(t/.12) * resetEase((1-t)/.19) * (.28 + .72*resetEase(math.Abs(offset)/14))
+		tail := min(run, 8+12*t)
+		l.ray(x, y, -dx*tail, -dy*tail, 1.2, .42*a, fastBlue)
+		l.glow(x, y, 3.2, 3.2, .28*a, fastBlue, false)
+		l.glow(x, y, 1.8, 1.8, a, white, false)
 	}
 }

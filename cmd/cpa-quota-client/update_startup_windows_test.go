@@ -94,3 +94,48 @@ func TestStartupUpdateHiddenAndFailedChecks(t *testing.T) {
 		})
 	}
 }
+
+func TestStartupUpdateConfirmation(t *testing.T) {
+	for _, tc := range []struct {
+		name                 string
+		accept, changeSource bool
+	}{
+		{"decline", false, false},
+		{"accept", true, false},
+		{"stale", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := newDesktop(96)
+			release := &clientupdate.Release{Tag: "v0.1.7"}
+			a.update.startup = startupUpdate{source: a.updateSource, release: release, started: true}
+			noPrompt := func(string) bool {
+				t.Fatal("duplicate or premature prompt")
+				return false
+			}
+			a.banked.confirming = true
+			a.confirmStartupUpdate(noPrompt)
+			a.banked.confirming, a.banked.phase = false, bankedRedeem
+			a.confirmStartupUpdate(noPrompt)
+			a.banked.phase, a.page, a.motionDraft = bankedIdle, settings, 1
+			a.confirmStartupUpdate(noPrompt)
+			a.page = overview
+			calls := 0
+			got := a.confirmStartupUpdate(func(tag string) bool {
+				calls++
+				if tag != release.Tag {
+					t.Fatal("wrong version")
+				}
+				a.confirmStartupUpdate(noPrompt) // Windows dispatches messages during the prompt.
+				if tc.changeSource {
+					a.settingsIO.saveUpdateSource = func(string) error { return nil }
+					a.selectUpdateSource(idUpdateGitee)
+				}
+				return tc.accept
+			})
+			a.confirmStartupUpdate(noPrompt)
+			if calls != 1 || (got == release) != (tc.accept && !tc.changeSource) || a.update.startup.release != nil {
+				t.Fatal("only an explicit Yes for the same source should authorize a single download")
+			}
+		})
+	}
+}

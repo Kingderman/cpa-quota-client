@@ -37,7 +37,7 @@ func (a *desktop) fastSurfaces(now time.Time, panel, dial bool) (out fastTargets
 		if v := a.inspect; v.tab == idSpeedTab && (v.status == "运行中" || v.status == "已完成") {
 			out.detail = a.isFast(v.task, now)
 		}
-	case a.listing():
+	case a.listing() && !a.mini():
 		for i := range out.rows {
 			s, ok := a.sessionAt(i)
 			if !ok {
@@ -46,7 +46,7 @@ func (a *desktop) fastSurfaces(now time.Time, panel, dial bool) (out fastTargets
 			out.rows[i] = a.isFast(s, now)
 		}
 	default:
-		if s, ok := a.detail(); ok {
+		if s, ok := a.currentTask(); ok {
 			out.card = a.isFast(s, now)
 		}
 	}
@@ -73,7 +73,7 @@ func (a *desktop) animateFast(now time.Time, panel, tick bool) {
 	switch {
 	case next == (fastTargets{}):
 		a.stopFastMotion()
-	case !tick && !metricMotionEnabled():
+	case next == (fastTargets{detail: true}), !tick && !a.animateUI():
 		a.stopFastMotion()
 		a.fast.fastTargets = next
 	default:
@@ -89,7 +89,7 @@ func (a *desktop) animateFast(now time.Time, panel, tick bool) {
 	if !tick && old.fastTargets == next && old.running == a.fast.running {
 		return
 	}
-	if panel && a.motion == nil {
+	if panel && (a.motion == nil || a.motion.reset != nil) {
 		// 帧更新不刷新窗口布局、交互图表、额度或辅助功能名称。
 		dirty := func(id int, before, after bool) {
 			if !(before || after) || !a.shown(id) {
@@ -102,12 +102,17 @@ func (a *desktop) animateFast(now time.Time, panel, tick bool) {
 			}
 		}
 		dirty(idSpeed, old.card, next.card)
+		if (old.card || next.card) && !a.mini() && a.shown(idSpeed) {
+			invalidate(a.handles[idSessionPick])
+			invalidate(a.handles[idCache])
+			r := a.fastSessionArea()
+			invalidateRect.Call(a.hwnd, uintptr(unsafe.Pointer(&r)), 0)
+		}
 		for i := range next.rows {
 			dirty(idSessionRow+i, old.rows[i], next.rows[i])
 		}
-		if next.detail || old.detail {
-			r := a.fastSummaryArea()
-			invalidateRect.Call(a.hwnd, uintptr(unsafe.Pointer(&r)), 0)
+		if next.detail != old.detail {
+			invalidate(a.hwnd)
 		}
 	}
 	if (old.dial || next.dial) && a.floatVisible() {
@@ -119,27 +124,26 @@ func (a *desktop) animateFast(now time.Time, panel, tick bool) {
 	}
 }
 
-var fastSummaryBounds = rect{26, 134, 254, 86}
-
-func (a *desktop) fastSummaryArea() windows.Rect {
-	b := fastSummaryBounds
+func (a *desktop) fastSessionArea() windows.Rect {
+	b := fastSessionBounds()
 	return windows.Rect{Left: int32(a.px(b.x)), Top: int32(a.px(b.y)), Right: int32(a.px(b.x + b.w)), Bottom: int32(a.px(b.y + b.h))}
 }
 
-// 速度详情的摘要卡在父窗口上。只重画该卡片，避免持续分配整个窗口大小的位图。
-func (a *desktop) paintFastSummary(dc uintptr, dirty windows.Rect) bool {
-	if !a.fast.detail || a.page != overview || a.inspect == nil || a.inspect.tab != idSpeedTab || dirty != a.fastSummaryArea() {
+// 父窗只负责三个子控件之间的空隙，避免每帧重画整个概览。
+func (a *desktop) paintFastSession(dc uintptr, dirty windows.Rect) bool {
+	if !a.fast.card || a.mini() || !a.shown(idSpeed) {
 		return false
 	}
-	c := a.newCanvas(fastSummaryBounds)
+	r := a.fastSessionArea()
+	if dirty.Left < r.Left || dirty.Top < r.Top || dirty.Right > r.Right || dirty.Bottom > r.Bottom {
+		return false
+	}
+	c := a.newCanvas(fastSessionBounds())
 	if c == nil {
 		return false
 	}
 	defer c.close()
-	c.box(fastSummaryBounds, 0, backdrop)
-	names, values := a.inspect.summary()
-	c.drawFastSummary(names[0], values[0])
-	c.finishGraphics()
-	ok, _, _ := bitBlt.Call(dc, uintptr(dirty.Left), uintptr(dirty.Top), uintptr(c.width), uintptr(c.height), c.dc, 0, 0, 0x00cc0020)
+	c.fastBackdrop(fastSessionBounds(), overviewTrend(), false)
+	ok, _, _ := bitBlt.Call(dc, uintptr(r.Left), uintptr(r.Top), uintptr(c.width), uintptr(c.height), c.dc, 0, 0, 0x00cc0020)
 	return ok != 0
 }

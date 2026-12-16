@@ -11,6 +11,8 @@ type settingsIO struct {
 	writeStartup     func(bool) error
 	saveConnection   func(quotaclient.Settings) error
 	saveUpdateSource func(string) error
+	saveCompact      func(bool) error
+	saveMotion       func(int) error
 }
 
 var closeOptions = [...]closeChoice{closeAsk, closeToTray, closeExit}
@@ -23,6 +25,12 @@ func (a *desktop) syncCloseDraft() {
 }
 
 func (a *desktop) selectCloseChoice(v closeChoice) {
+	for i, choice := range closeOptions {
+		if choice == v {
+			a.slideSegment(idCloseAsk + i)
+			break
+		}
+	}
 	a.closeDraft = v
 	if a.hwnd != 0 {
 		for id := idCloseAsk; id <= idCloseExit; id++ {
@@ -49,26 +57,6 @@ func (a *desktop) stepCloseChoice(id int, key uintptr) bool {
 	return true
 }
 
-func (c *canvas) drawCloseOption(id int, b rect, hot bool) {
-	selected := c.closeDraft == closeOptions[id-idCloseAsk]
-	line, fill, fg := border, white, body
-	if hot {
-		line, fill = disabledInk, backdrop
-	}
-	if selected {
-		line, fill, fg = blue, selectedFill, blueText
-	}
-	c.box(b, 0, white)
-	c.frame(b, controlRadius, line, fill)
-	if selected {
-		y := b.y + b.h/2
-		c.shape(fg, 1.7, b.x+10, y, b.x+14, y+4, b.x+21, y-4)
-		b.x += 16
-		b.w -= 16
-	}
-	c.text(b, controls[id].label, -13, fg, center)
-}
-
 var updateSources = [...]clientupdate.Source{clientupdate.GitHub, clientupdate.Gitee}
 
 // 更新源与连接设置分开：点选即保存，之后点「检查更新」不需要先保存 Key。
@@ -83,6 +71,7 @@ func (a *desktop) selectUpdateSource(id int) {
 	if a.settingsIO.saveUpdateSource == nil || a.settingsIO.saveUpdateSource(string(next)) != nil {
 		a.update.text = "无法保存更新源，未切换。"
 	} else {
+		a.slideSegment(id)
 		a.cancelStartupUpdate()
 		a.updateSource = next
 		a.update.text = ""
@@ -119,11 +108,10 @@ func (a *desktop) updateCaption() (version, status string) {
 
 func (c *canvas) drawUpdateStatus(b rect) {
 	version, status := c.updateCaption()
-	c.box(b, 0, backdrop)
+	c.box(b, 0, white)
 	w := min(280, c.widthOf(version, -13, false)+24)
 	badge := rect{b.x, b.y + 6, w, 28}
-	c.box(badge, 9, pale)
-	c.text(badge, version, -13, body, center)
+	c.badge(badge, version, pale, body)
 	note := rect{b.x + w + 14, b.y, b.w - w - 14, b.h}
 	c.write(note, status, 13, body, left, false, c.widthOf(status, 13, false) > note.w)
 }

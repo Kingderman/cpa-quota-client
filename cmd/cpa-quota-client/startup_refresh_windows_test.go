@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -88,5 +89,88 @@ func TestStartupRefreshConsumesItsOnlyAttemptWithoutAValidSavedKey(t *testing.T)
 			t.Fatal("startup issued a read for invalid settings or tried again after settings changed")
 		}
 		close(a.done)
+	}
+}
+
+func TestStartupRefreshSavedConnection(t *testing.T) {
+	const key = "cum-startup-test_key"
+	const base = "/v0/resource/plugins/cpa-usage-manager/"
+	// Neither initial request may depend on the other returning.
+	started := make(chan string, 2)
+	release := make(chan struct{})
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		if r.Method != http.MethodGet || r.Header.Get("Authorization") != "Bearer "+key {
+			t.Error("expected a read with the saved plugin key")
+		}
+		switch r.URL.Path {
+		case base + "quota", base + "prices":
+			select {
+			case started <- r.URL.Path:
+			case <-r.Context().Done():
+				return
+			}
+			select {
+			case <-release:
+			case <-r.Context().Done():
+				return
+			}
+			if r.URL.Path == base+"quota" {
+				fmt.Fprint(w, `{"quota_version":2,"limits":[{"period":"total","limit_usd":"50.00","remaining_usd":"36.80"}]}`)
+			} else {
+				fmt.Fprint(w, `{"items":[{"model":"startup-price","currency":"USD","input_micro":1,"output_micro":2,"cache_read_micro":0,"cache_creation_micro":0}]}`)
+			}
+		case base + "performance":
+			fmt.Fprint(w, `{"latest":{"output_tokens":1280,"generation_ms":12500,"ttft_ms":680}}`)
+		case base + "banked-resets":
+			fmt.Fprint(w, `{"remaining":3,"eligible":true,"has_usage":true,"revision":"60a47de31c221603d99feaa1e084bcaf"}`)
+		default:
+			t.Errorf("unexpected request at startup: %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	a := newDesktop(96)
+	defer close(a.done)
+	defer a.clearRemote()
+	a.cfg = quotaclient.Settings{ServerURL: server.URL, APIKey: key}
+	a.page, a.compact, a.remembered = overview, true, true
+	a.fetchStartup()
+	if _, _, hint := a.balanceText(); hint != "正在查询…" || !a.pricesLoading() {
+		t.Fatal("compact startup loading state is missing")
+	}
+	a.changePage(prices, "")
+	seen := map[string]bool{}
+	for range 2 {
+		select {
+		case path := <-started:
+			seen[path] = true
+		case <-time.After(3 * time.Second):
+			t.Fatal("startup quota and price requests did not run concurrently")
+		}
+	}
+	close(release)
+	if !seen[base+"prices"] || !seen[base+"quota"] {
+		t.Fatal("expected exactly one of each initial request")
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		a.collect()
+		a.cancelRequests() // Navigation must not drop the subsequent read-only requests.
+		a.collectBankedReset()
+		if !a.pricesLoading() && !a.quotaLoading() && !a.banked.pending() && a.performanceRequest.cancel == nil {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	a.fetchStartup()
+	amount, pct := a.reading.totalBalance()
+	if requests.Load() != 4 || a.startupQuota.id != 1 || a.startupPrices.id != 1 ||
+		amount != "$36.80" || pct != "73.6%" || a.banked.status.Remaining != 3 ||
+		a.reading.performance.status != "" || a.reading.performance.description() == "" ||
+		len(a.catalog.items) != 1 || a.catalog.items[0].Model != "startup-price" || a.page != prices {
+		t.Fatalf("startup snapshot incomplete: %d requests, %s %s, %d cards, %q, %d prices",
+			requests.Load(), amount, pct, a.banked.status.Remaining, a.reading.performance.description(), len(a.catalog.items))
 	}
 }

@@ -71,7 +71,7 @@ func (a *desktop) updateHasUnsavedSettings() bool {
 		strings.TrimSpace(readText(a.handles[idKey], maxKey)) != a.cfg.APIKey ||
 		a.checks[0] != a.remembered || a.checks[1] != a.following ||
 		(a.startupKnown && a.checks[2] != a.startupBefore) ||
-		a.closeDraft != a.tray.defaultClose
+		a.closeDraft != a.tray.defaultClose || a.motionDraft != a.motionMode
 }
 
 func (a *desktop) startUpdate() {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/Kingderman/cpa-quota-client/internal/quotaclient"
 )
@@ -12,7 +11,7 @@ import (
 const wmAppBankedReset = 0x8000 + 42
 
 const (
-	bankedTitle      = "Banked Reset"
+	bankedTitle      = "使用重置卡"
 	bankedTitleWidth = 101
 	bankedCountWidth = 58
 	bankedTextSize   = -13
@@ -33,6 +32,7 @@ type bankedResetReply struct {
 	err      error
 	quota    quotaclient.Result
 	quotaErr error
+	redeemed bool
 }
 
 // 状态仅由窗口消息线程持有。查询可以随页面取消，已提交的兑换在原连接上继续收取结果。
@@ -99,11 +99,11 @@ func (a *desktop) confirmBankedReset() bool {
 	if a.banked.confirm != nil {
 		return a.banked.confirm()
 	}
-	return a.bankedResetDialog(a.banked.status.Remaining)
+	return a.showResetDialog()
 }
 
 func (a *desktop) redeemBankedReset() {
-	if !a.shown(idBankedRedeem) || !a.enabled(idBankedRedeem) || a.tray.asking || a.tray.disposed {
+	if !a.shown(idBankedRedeem) || !a.enabled(idBankedRedeem) || a.tray.asking || a.tray.disposed || a.update.startup.prompting {
 		return
 	}
 	b := &a.banked
@@ -132,6 +132,7 @@ func (a *desktop) refreshAfterBankedReset(confirmed bool) {
 	a.startBankedReset(bankedRecheck, func(ctx context.Context, cfg quotaclient.Settings) bankedResetReply {
 		var result bankedResetReply
 		if confirmed {
+			result.redeemed = true
 			result.quota, result.quotaErr = quotaclient.Query(ctx, cfg.ServerURL, cfg.APIKey)
 			return result
 		}
@@ -169,9 +170,14 @@ func (a *desktop) collectBankedReset() {
 				if b.status.Revision == "" {
 					b.setStatus(result)
 				}
-				perf := a.reading.performance
+				before := a.reading
 				a.reading = quotaResultReading(result.quota, result.quotaErr)
-				a.reading.performance = perf
+				a.reading.performance = before.performance
+				a.refreshFloat()
+				// 仅在兑换明确成功且取得新快照后庆祝。冲突后核对到满额也不等于本次兑换成功。
+				if result.redeemed && result.quotaErr == nil && a.reading.status == "" {
+					a.celebrateReset(before)
+				}
 				if result.quotaErr != nil && b.notice == "已重置额度" {
 					b.notice = "已重置，额度刷新失败"
 				}
@@ -219,7 +225,7 @@ func (a *desktop) bankedDetail() string {
 	switch {
 	case b.phase == bankedRedeem:
 		return "正在重置额度…"
-	case b.phase == bankedRead || a.request.cancel != nil && a.page == overview:
+	case b.phase == bankedRead || a.quotaLoading():
 		return "正在查询次数…"
 	case b.phase == bankedRecheck && b.status.Revision == "":
 		return "正在核对重置结果…"
@@ -242,37 +248,47 @@ func (a *desktop) bankedDetail() string {
 
 func (a *desktop) bankedCaption() string {
 	if a.banked.status.Revision == "" {
-		return "Banked Reset，" + a.bankedDetail()
+		return bankedTitle + "，" + a.bankedDetail()
 	}
-	return fmt.Sprintf("Banked Reset，可用重置次数 %d。%s", a.banked.status.Remaining, a.bankedDetail())
+	return fmt.Sprintf("%s，可用重置次数 %d。%s", bankedTitle, a.banked.status.Remaining, a.bankedDetail())
 }
 
-func (c *canvas) drawBankedResetStatus(b rect) {
-	c.box(b, 0, white)
-	c.frame(b.inset(1), controlRadius, border, backdrop)
-	c.number(rect{b.x + 12, b.y + 3, bankedTitleWidth, 17}, bankedTitle, bankedTextSize, ink, left)
+func (c *canvas) drawResetButton(b rect, state buttonState) {
 	count := "—"
 	if c.banked.status.Revision != "" {
 		count = fmt.Sprint(c.banked.status.Remaining)
 	}
-	c.number(rect{b.x + b.w - 12 - bankedCountWidth, b.y + 3, bankedCountWidth, 17}, count, bankedTextSize, blueText, right)
-	detail := c.bankedDetail()
-	if strings.HasPrefix(detail, "结果待确认") {
-		c.text(rect{b.x + 12, b.y + 20, b.w - 24, 15}, detail, 11, red, left)
-	} else {
-		c.text(rect{b.x + 12, b.y + 20, b.w - 24, 15}, detail, 11, subtle, left)
+	c.resetTicket(b, count, state)
+}
+
+func (c *canvas) ticketShape(b rect, cut int, fill, fg, bg color) {
+	c.box(b, min(12, b.h/4), fill)
+	for _, y := range []int{b.y, b.y + b.h} {
+		c.dot(cut, y, b.h/9, bg)
+	}
+	for i := b.h/9 + 3; i < b.h-b.h/9-2; i += 5 {
+		c.boxARGB(rect{cut, b.y + i, 1, 2}, 0, 0x94000000|uintptr(fg))
 	}
 }
 
-func (c *canvas) drawBankedResetButton(b rect, hot, pressed bool) {
+// 整张票包括右侧数量都是同一点击目标。
+func (c *canvas) resetTicket(b rect, count string, state buttonState) {
 	c.box(b, 0, white)
-	line, fill, fg := border, backdrop, subtle
-	if c.enabled(idBankedRedeem) {
-		line, fill, fg = 0xb6d8ff, selectedFill, blueText
-		if hot || pressed {
-			line, fill = blue, 0xcde7ff
-		}
+	fill, fg := blue, white
+	switch {
+	case state.disabled:
+		fill, fg = pale, body
+	case state.pressed:
+		fill = blueText
+	case state.hot:
+		fill = fastBlue
 	}
-	c.frame(b.inset(1), controlRadius, line, fill)
-	c.text(b, c.label(idBankedRedeem), -13, fg, center)
+	cut := b.x + b.w - bankedCountWidth - 6
+	c.ticketShape(b, cut, fill, fg, white)
+	x, y := b.x+20, b.y+b.h/2
+	c.glint(x, y, 10, fg)
+	c.glint(x+8, y-7, 4, fg)
+	c.text(rect{b.x + 38, b.y, cut - b.x - 40, b.h}, bankedTitle, -15, fg, left)
+	w := b.x + b.w - cut
+	c.number(rect{cut + 1, b.y, w - 2, b.h}, count, c.fitNumber(count, -18, w-7), fg, center)
 }
