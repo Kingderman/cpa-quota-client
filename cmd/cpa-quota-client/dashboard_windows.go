@@ -282,7 +282,7 @@ func (c *canvas) drawAccount() {
 	query := c.controlBounds(idQuery)
 	label, _, _ := c.balanceText()
 	c.text(rect{32, query.y, 140, query.h}, label, -16, ink, left)
-	if !c.reading.updated.IsZero() && c.request.cancel == nil && c.banked.phase != bankedRecheck {
+	if !c.reading.updated.IsZero() && !c.quotaLoading() && c.banked.phase != bankedRecheck {
 		c.text(rect{370, query.y, 302, query.h}, "上次查询  "+sampleTime(c.reading.updated), captionSize, subtle, right)
 	}
 	if !c.configured() && c.listing() {
@@ -290,7 +290,7 @@ func (c *canvas) drawAccount() {
 		return
 	}
 	y := c.controlBounds(idBankedStatus).y
-	if c.request.cancel == nil && c.banked.phase != bankedRecheck {
+	if !c.quotaLoading() && c.banked.phase != bankedRecheck {
 		if c.reading.totalLimit != "" {
 			x := 32
 			for _, pair := range [][2]string{{"总额度", c.reading.totalLimit}, {"已占用", c.reading.occupied}} {
@@ -317,7 +317,7 @@ func (c *canvas) drawQuota(b rect) {
 	c.box(b, 0, white)
 	rows, status := c.reading.displayed(c.quotaAmounts)
 	switch {
-	case c.request.cancel != nil:
+	case c.quotaLoading():
 		c.accountMessage(b, "正在查询…", "", false)
 	case c.banked.phase == bankedRecheck:
 		c.accountMessage(b, "正在刷新…", "等待服务器确认剩余额度", false)
@@ -379,7 +379,7 @@ func (c *canvas) requestSummary(top int, p performanceReading) {
 		y = top + 2
 	}
 	c.text(rect{32, y, 350, 29}, "服务端最近请求", -15, ink, left)
-	if c.request.cancel != nil || c.banked.phase == bankedRecheck {
+	if c.quotaLoading() || c.banked.phase == bankedRecheck {
 		p = performanceReading{status: "等待额度更新…"}
 	} else if p == (performanceReading{}) {
 		p.status = "查询额度后显示最近一次成功请求的统计"

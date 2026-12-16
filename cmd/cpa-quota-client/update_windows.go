@@ -24,10 +24,11 @@ type updateResult struct {
 }
 
 type updateUI struct {
-	busy   bool
-	text   string
-	cancel context.CancelFunc
-	inbox  *updateMailbox
+	busy    bool
+	text    string
+	cancel  context.CancelFunc
+	inbox   *updateMailbox
+	startup startupUpdate
 }
 
 type updateMailbox struct {
@@ -70,11 +71,11 @@ func (a *desktop) updateHasUnsavedSettings() bool {
 		strings.TrimSpace(readText(a.handles[idKey], maxKey)) != a.cfg.APIKey ||
 		a.checks[0] != a.remembered || a.checks[1] != a.following ||
 		(a.startupKnown && a.checks[2] != a.startupBefore) ||
-		a.closeDraft != a.tray.defaultClose
+		a.closeDraft != a.tray.defaultClose || a.motionDraft != a.motionMode
 }
 
 func (a *desktop) startUpdate() {
-	if a.update.busy || a.tray.disposed || a.tray.asking {
+	if a.update.busy || a.tray.disposed || a.tray.asking || a.update.startup.prompting {
 		return
 	}
 	source, version, check := a.updateSource, currentBuildVersion, a.checkRelease
@@ -93,52 +94,57 @@ func (a *desktop) startUpdate() {
 		a.refresh()
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-	inbox := &updateMailbox{}
-	a.update = updateUI{busy: true, text: "正在检查 " + source.Label() + " 更新…", cancel: cancel, inbox: inbox}
-	a.refresh()
-	hwnd := a.hwnd
-	go func() {
-		// Include all final states (also timeout) so the button can always recover.
-		finish := func(text string) {
-			inbox.post(hwnd, updateResult{text: text, finish: true})
-		}
+	a.cancelStartupUpdate()
+	a.runUpdate("正在检查 "+source.Label()+" 更新…", func(ctx context.Context, report func(updateResult)) {
 		release, err := check(ctx, version, source)
 		switch {
 		case err != nil:
-			finish(userUpdateError(err, "检查更新失败，请稍后重试。"))
-			return
+			report(updateResult{text: userUpdateError(err, "检查更新失败，请稍后重试。"), finish: true})
 		case release == nil:
-			finish("当前已是最新版。")
-			return
+			report(updateResult{text: "当前已是最新版。", finish: true})
+		default:
+			stageUpdate(ctx, release, report)
 		}
-		inbox.post(hwnd, updateResult{text: "正在下载并校验 " + release.Tag + "…"})
-		stage, err := createUpdateStage()
-		if err != nil {
-			if errors.Is(err, errElevatedUpdate) {
-				finish("请以普通用户身份运行后再更新。")
-			} else {
-				finish("无法写入程序目录，请手动更新。")
-			}
-			return
+	})
+}
+
+func (a *desktop) runUpdate(text string, work func(context.Context, func(updateResult))) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	inbox := &updateMailbox{}
+	a.update.busy, a.update.text, a.update.cancel, a.update.inbox = true, text, cancel, inbox
+	a.refresh()
+	hwnd := a.hwnd
+	go work(ctx, func(r updateResult) { inbox.post(hwnd, r) })
+}
+
+func stageUpdate(ctx context.Context, release *clientupdate.Release, report func(updateResult)) {
+	finish := func(text string) { report(updateResult{text: text, finish: true}) }
+	report(updateResult{text: "正在下载并校验 " + release.Tag + "…"})
+	stage, err := createUpdateStage()
+	if err != nil {
+		if errors.Is(err, errElevatedUpdate) {
+			finish("请以普通用户身份运行后再更新。")
+		} else {
+			finish("无法写入程序目录，请手动更新。")
 		}
-		stage.tag = release.Tag
-		stage.digest, err = clientupdate.Download(ctx, release, filepath.Join(stage.dir, updateNewEXE))
-		if err == nil {
-			err = validateUpdateVersion(filepath.Join(stage.dir, updateNewEXE), stage.tag)
-		}
-		if err != nil {
-			cleanupStage(stage.dir)
-			finish(userUpdateError(err, "下载或校验失败，旧版未修改。"))
-			return
-		}
-		if ctx.Err() != nil {
-			cleanupStage(stage.dir)
-			finish("更新超时，旧版未修改。")
-			return
-		}
-		inbox.post(hwnd, updateResult{text: "即将重启并安装 " + release.Tag + "…", finish: true, staged: stage})
-	}()
+		return
+	}
+	stage.tag = release.Tag
+	stage.digest, err = clientupdate.Download(ctx, release, filepath.Join(stage.dir, updateNewEXE))
+	if err == nil {
+		err = validateUpdateVersion(filepath.Join(stage.dir, updateNewEXE), stage.tag)
+	}
+	if err != nil {
+		cleanupStage(stage.dir)
+		finish(userUpdateError(err, "下载或校验失败，旧版未修改。"))
+		return
+	}
+	if ctx.Err() != nil {
+		cleanupStage(stage.dir)
+		finish("更新超时，旧版未修改。")
+		return
+	}
+	report(updateResult{text: "即将重启并安装 " + release.Tag + "…", finish: true, staged: stage})
 }
 
 func userUpdateError(err error, fallback string) string {
@@ -154,6 +160,7 @@ func userUpdateError(err error, fallback string) string {
 }
 
 func (a *desktop) collectUpdate() {
+	a.collectStartupUpdate()
 	if a.update.inbox == nil || a.tray.disposed {
 		return
 	}
@@ -171,7 +178,7 @@ func (a *desktop) collectUpdate() {
 			}
 			continue
 		}
-		if a.tray.asking || a.updateHasUnsavedSettings() {
+		if a.tray.asking || a.banked.confirming || a.banked.writePending() || a.updateHasUnsavedSettings() {
 			cleanupStage(r.staged.dir)
 			a.update.text = "请先完成当前操作，再检查更新。"
 			a.refresh()
@@ -190,6 +197,7 @@ func (a *desktop) collectUpdate() {
 }
 
 func (a *desktop) cancelUpdate() {
+	a.cancelStartupUpdate()
 	if a.update.cancel == nil {
 		return
 	}

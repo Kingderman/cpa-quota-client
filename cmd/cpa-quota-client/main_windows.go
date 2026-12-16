@@ -34,6 +34,7 @@ const (
 
 type reply struct {
 	id          uint64
+	startup     startupRefresh
 	data        quotaclient.Result
 	items       []quotaclient.Price
 	performance *performanceReading
@@ -83,10 +84,12 @@ type desktop struct {
 	closeDraft                              closeChoice
 	settingsIO                              settingsIO
 
-	request, performanceRequest queryGate
-	answers                     chan reply
-	banked                      bankedResetUI
-	reader                      *codexstats.Reader
+	request, performanceRequest         queryGate
+	startupQuota, startupPrices         queryGate
+	startupFetched, startupQuotaDetails bool
+	answers                             chan reply
+	banked                              bankedResetUI
+	reader                              *codexstats.Reader
 	sessionBoard
 	tray    trayState
 	float   floatWindow
@@ -218,6 +221,9 @@ func main() {
 		// 由实际消息循环确认，不用 Process.Start 或进程仍存活代替就绪。
 		postMessage.Call(app.hwnd, wmAppUpdateReady, 0, 0)
 		restart.cleanAfterHelperExit()
+	} else {
+		app.fetchStartup()
+		app.checkStartupUpdate()
 	}
 
 	var msg winMsg
@@ -300,6 +306,8 @@ func windowProc(h uintptr, m uint32, w, l uintptr) uintptr {
 		if a.updateReady != 0 && h == a.hwnd {
 			_ = windows.SetEvent(a.updateReady)
 			a.updateReady = 0
+			// 先完成更新器握手，再加载余额和价目表；不要再次检查更新。
+			a.fetchStartup()
 		}
 		return 0
 	case wmAppStats:
@@ -318,6 +326,9 @@ func windowProc(h uintptr, m uint32, w, l uintptr) uintptr {
 		}
 		return 0
 	case 0x0018: // WM_SHOWWINDOW
+		if w != 0 && a.update.startup.release != nil {
+			postMessage.Call(h, wmAppUpdate, 0, 0)
+		}
 		if w == 0 {
 			if !a.floatVisible() {
 				a.pauseFastStatus()
@@ -348,9 +359,15 @@ func windowProc(h uintptr, m uint32, w, l uintptr) uintptr {
 			}
 			a.epoch++
 		} else if h == a.hwnd {
+			if a.update.startup.release != nil {
+				postMessage.Call(h, wmAppUpdate, 0, 0)
+			}
 			a.sample()
 		}
 	case wmAppReveal:
+		if a.update.startup.prompting {
+			return 0
+		}
 		if !a.tray.asking {
 			a.setFollow(false)
 			a.checks[idFollow-idRemember] = false
@@ -375,7 +392,7 @@ func windowProc(h uintptr, m uint32, w, l uintptr) uintptr {
 				a.animateFast(time.Now(), a.panelVisible(), true)
 			}
 		case followTimer:
-			if a.following && !a.tray.asking {
+			if a.following && !a.tray.asking && !a.update.startup.prompting {
 				a.pollHost()
 			}
 		case statsTimer:
@@ -384,6 +401,7 @@ func windowProc(h uintptr, m uint32, w, l uintptr) uintptr {
 			// Also drain a worker result if posting the private message failed.
 			a.collectUpdate()
 			a.collectBankedReset()
+			a.collect()
 			if a.tray.wanted && !a.tray.ready {
 				a.ensureTray()
 			}
@@ -417,6 +435,7 @@ func windowProc(h uintptr, m uint32, w, l uintptr) uintptr {
 		a.stopMetricMotion()
 		a.stopPriceMotion()
 		a.disposeTray()
+		a.cancelStartupRefresh()
 		a.cancelRequests()
 		a.clearBankedReset()
 		close(a.done)
@@ -739,6 +758,12 @@ func (a *desktop) note(text string) {
 
 func (a *desktop) cancelRequests() {
 	a.request.invalidate()
+	if !a.startupQuotaDetails {
+		a.cancelQuotaDetails()
+	}
+}
+
+func (a *desktop) cancelQuotaDetails() {
 	a.cancelBankedResetRead()
 	if a.performanceRequest.cancel != nil {
 		a.performanceRequest.invalidate()
@@ -750,6 +775,7 @@ func (a *desktop) clearRemote() {
 	a.clearFastStatus()
 	a.stopMetricMotion()
 	a.stopPriceMotion()
+	a.cancelStartupRefresh()
 	a.cancelRequests()
 	a.clearBankedReset()
 	a.reading = panelReading{}
@@ -784,17 +810,24 @@ func (a *desktop) fetch() {
 	}
 	if a.page == overview {
 		delete(a.transitions, idQuota)
-		a.cancelBankedResetRead()
+		a.startupQuota.invalidate()
+		a.startupQuotaDetails = false
+		a.cancelQuotaDetails()
 		a.banked.status, a.banked.message = quotaclient.BankedResetStatus{}, ""
 		a.banked.notice = ""
-		a.performanceRequest.invalidate()
 		a.reading.performance = performanceReading{}
+	} else {
+		a.startupPrices.invalidate()
 	}
 	a.refresh()
-	cfg, hwnd, mode, provider := a.cfg, a.hwnd, a.page, a.provider
+	a.fetchRemote(ctx, id, a.page, manualRefresh)
+}
+
+func (a *desktop) fetchRemote(ctx context.Context, id uint64, mode page, startup startupRefresh) {
+	cfg, hwnd, provider := a.cfg, a.hwnd, a.provider
 	answers, done := a.answers, a.done
 	go func() {
-		r := reply{id: id}
+		r := reply{id: id, startup: startup}
 		if mode == prices {
 			r.items, r.err = provider.Fetch(ctx, cfg.ServerURL, cfg.APIKey)
 		} else {
@@ -823,7 +856,7 @@ func (a *desktop) collect() {
 	for {
 		select {
 		case r := <-a.answers:
-			// 切页、编辑、隐藏时令原请求失效。旧回复不影响新会话或新的同步请求。
+			// 每种查询只接收当前一轮的结果。启动查询可以跨页更新对应读数。
 			if r.performance != nil {
 				if a.performanceRequest.finish(r.id) {
 					a.reading.performance = *r.performance
@@ -837,30 +870,45 @@ func (a *desktop) collect() {
 				}
 				continue
 			}
-			if !a.request.finish(r.id) {
-				continue
-			}
-			if a.page == prices {
-				if r.err != nil {
-					a.catalog = catalog{status: r.err.Error(), unavailable: errors.Is(r.err, quotaclient.ErrPricesUnavailable)}
-				} else {
-					a.catalog = newCatalog(r.items, time.Now())
+			switch r.startup {
+			case refreshStartupQuota:
+				if a.startupQuota.finish(r.id) {
+					a.applyRemoteReply(overview, r)
 				}
-				a.filterCatalog()
-			} else {
-				a.reading = quotaResultReading(r.data, r.err)
-				a.refreshFloat()
-				if r.err == nil {
-					a.playBalance()
-					a.fetchPerformance()
-					a.fetchBankedReset()
+			case refreshStartupPrices:
+				if a.startupPrices.finish(r.id) {
+					a.applyRemoteReply(prices, r)
+				}
+			default:
+				if a.request.finish(r.id) {
+					a.applyRemoteReply(a.page, r)
 				}
 			}
-			a.refresh()
 		default:
 			return
 		}
 	}
+}
+
+func (a *desktop) applyRemoteReply(mode page, r reply) {
+	if mode == prices {
+		if r.err != nil {
+			a.catalog = catalog{status: r.err.Error(), unavailable: errors.Is(r.err, quotaclient.ErrPricesUnavailable)}
+		} else {
+			a.catalog = newCatalog(r.items, time.Now())
+		}
+		a.filterCatalog()
+	} else {
+		a.reading = quotaResultReading(r.data, r.err)
+		a.refreshFloat()
+		if r.err == nil {
+			a.playBalance()
+			a.startupQuotaDetails = r.startup == refreshStartupQuota
+			a.fetchPerformance()
+			a.fetchBankedReset()
+		}
+	}
+	a.refresh()
 }
 
 func (a *desktop) turnPage(page int) {
@@ -868,7 +916,7 @@ func (a *desktop) turnPage(page int) {
 		a.stepPrice(page - a.catalog.index)
 		return
 	}
-	if a.page != prices || page < 0 || page >= a.catalog.pages() || a.request.cancel != nil || page == a.catalog.index {
+	if a.page != prices || page < 0 || page >= a.catalog.pages() || a.pricesLoading() || page == a.catalog.index {
 		return
 	}
 	a.catalog.index = page

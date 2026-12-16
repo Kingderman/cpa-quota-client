@@ -212,15 +212,15 @@ func (a *desktop) shown(id int) bool {
 		_, ok := a.sessionAt(id - idSessionRow)
 		return a.listing() && ok
 	case id == idPrev || id == idNext:
-		return a.catalog.pages() > 1 && a.request.cancel == nil
+		return a.catalog.pages() > 1 && !a.pricesLoading()
 	case id == idFilter || isCatalogOrder(id):
 		return len(a.catalog.items) > 0
 	case isPriceStar(id):
 		row := id - idPriceStar
-		return a.request.cancel == nil && a.catalog.modelSpan(row).first == row
+		return !a.pricesLoading() && a.catalog.modelSpan(row).first == row
 	case id >= idPriceRow:
 		_, ok := a.catalog.at(id - idPriceRow)
-		return ok && a.request.cancel == nil
+		return ok && !a.pricesLoading()
 	}
 	return true
 }
@@ -236,11 +236,14 @@ func (a *desktop) enabled(id int) bool {
 	case idSessionNext:
 		return a.sessionPage+1 < a.sessionPages()
 	case idQuery:
+		// 手动刷新可接管对应的启动查询，但不能重复提交或打断正在兑换的重置卡。
 		return a.request.cancel == nil && !a.banked.writePending() && !a.banked.confirming
 	case idBankedRedeem:
-		return a.request.cancel == nil && !a.banked.pending() && !a.banked.confirming && a.banked.status.CanRedeem()
-	case idSync, idFilter, idOrderNewest, idOrderPriceAsc, idOrderPriceDesc:
+		return !a.quotaLoading() && !a.banked.pending() && !a.banked.confirming && a.banked.status.CanRedeem()
+	case idSync:
 		return a.request.cancel == nil
+	case idFilter, idOrderNewest, idOrderPriceAsc, idOrderPriceDesc:
+		return !a.pricesLoading()
 	case idPrev:
 		return a.catalog.index > 0
 	case idNext:
@@ -282,7 +285,7 @@ func (a *desktop) label(id int) string {
 		return "等待 Codex 会话"
 	case id == idQuery && !a.configured():
 		return "连接服务"
-	case id == idQuery && !a.mini() && a.request.cancel == nil && !a.reading.updated.IsZero():
+	case id == idQuery && !a.mini() && !a.quotaLoading() && !a.reading.updated.IsZero():
 		return "刷新额度"
 	case id == idFloat && a.floatVisible():
 		return "关闭悬浮窗"
@@ -293,11 +296,11 @@ func (a *desktop) label(id int) string {
 		return version + "，" + status
 	case id == idCheckUpdate && a.updateBusy():
 		return "请稍候…"
-	case id == idQuery && a.request.cancel != nil:
+	case id == idQuery && a.quotaLoading():
 		return "查询中…"
 	case id == idBankedRedeem:
 		return a.bankedCaption()
-	case id == idSync && a.request.cancel != nil:
+	case id == idSync && a.pricesLoading():
 		return "同步中…"
 	case id >= idRemember && id <= idStartup:
 		state := "关闭"
@@ -329,7 +332,7 @@ func (a *desktop) label(id int) string {
 		title, value, extra := a.balanceText()
 		return strings.TrimSpace(title + " " + value + " " + extra)
 	case id == idQuota:
-		if a.request.cancel != nil {
+		if a.quotaLoading() {
 			return "正在查询额度"
 		}
 		if a.banked.phase == bankedRecheck {

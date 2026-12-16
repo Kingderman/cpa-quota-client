@@ -27,7 +27,7 @@ func (c *canvas) drawPrices() {
 	}
 	c.box(rect{48, 198, 748, 1}, 0, border)
 	switch {
-	case c.request.cancel != nil:
+	case c.pricesLoading():
 		c.empty(340, "正在同步价格", "请稍候，正在向服务器请求最新价目表。", false)
 	case cat.unavailable:
 		c.empty(340, "服务器尚未开通价目表", "接口开通后，点击「同步价格」即可获取最新报价。", false)
@@ -59,7 +59,7 @@ func (c *canvas) drawPrices() {
 		}
 		c.text(rect{50, 481, 540, 42}, count, 13, body, left)
 	}
-	if !cat.updated.IsZero() && c.request.cancel == nil {
+	if !cat.updated.IsZero() && !c.pricesLoading() {
 		c.text(rect{28, 533, 346, 30}, "同步于  "+sampleTime(cat.updated), 13, subtle, left)
 	}
 	if c.catalogPrefsNotice != "" {

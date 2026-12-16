@@ -13,7 +13,7 @@ func balanceTrack(b rect) rect {
 }
 
 func (a *desktop) balanceVisible() bool {
-	if a.mini() || !a.shown(idQuota) || !a.reading.totalOnly() || a.request.cancel != nil || a.banked.phase == bankedRecheck {
+	if a.mini() || !a.shown(idQuota) || !a.reading.totalOnly() || a.quotaLoading() || a.banked.phase == bankedRecheck {
 		return false
 	}
 	_, pct := a.reading.totalBalance()

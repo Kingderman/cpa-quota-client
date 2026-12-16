@@ -272,7 +272,7 @@ func (p panelReading) totalBalance() (amount, percent string) {
 func (a *desktop) balanceText() (title, value, extra string) {
 	title = "剩余额度"
 	switch {
-	case a.request.cancel != nil || a.banked.phase == bankedRecheck:
+	case a.quotaLoading() || a.banked.phase == bankedRecheck:
 		return title, "", "正在查询…"
 	case a.reading.status != "":
 		return title, "", a.reading.status

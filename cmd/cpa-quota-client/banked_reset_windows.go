@@ -103,7 +103,7 @@ func (a *desktop) confirmBankedReset() bool {
 }
 
 func (a *desktop) redeemBankedReset() {
-	if !a.shown(idBankedRedeem) || !a.enabled(idBankedRedeem) || a.tray.asking || a.tray.disposed {
+	if !a.shown(idBankedRedeem) || !a.enabled(idBankedRedeem) || a.tray.asking || a.tray.disposed || a.update.startup.prompting {
 		return
 	}
 	b := &a.banked
@@ -225,7 +225,7 @@ func (a *desktop) bankedDetail() string {
 	switch {
 	case b.phase == bankedRedeem:
 		return "正在重置额度…"
-	case b.phase == bankedRead || a.request.cancel != nil && a.page == overview:
+	case b.phase == bankedRead || a.quotaLoading():
 		return "正在查询次数…"
 	case b.phase == bankedRecheck && b.status.Revision == "":
 		return "正在核对重置结果…"
