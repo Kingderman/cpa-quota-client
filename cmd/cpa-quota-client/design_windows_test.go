@@ -166,8 +166,8 @@ func (a *desktop) designSheet(t *testing.T, dir string) {
 	c.card(rect{28, 796, 772, 96})
 	c.text(rect{54, 826, 112, 36}, "额度与重置", -titleSize, ink, left)
 	c.bar(rect{186, 840, 174, 8}, 73.6, blue)
-	c.resetTicket(rect{376, 826, 178, 36}, "3")
-	c.resetTicket(rect{574, 826, 178, 36}, "0")
+	c.resetTicket(rect{370, 826, 190, 36}, "3", buttonState{})
+	c.resetTicket(rect{584, 826, 190, 36}, "0", buttonState{disabled: true})
 	a.savePreview(t, dir, "ui-kit", previewImage(c))
 }
 

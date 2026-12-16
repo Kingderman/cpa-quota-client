@@ -279,7 +279,7 @@ func (a *desktop) revealMain() {
 	if a.tray.disposed {
 		return
 	}
-	if a.tray.asking {
+	if a.tray.asking || a.banked.confirming {
 		if a.tray.prompt != 0 {
 			setForegroundWindow.Call(a.tray.prompt)
 		}

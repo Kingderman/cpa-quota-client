@@ -80,8 +80,8 @@ func (c *canvas) drawControl(id int, pressed, focused bool) {
 		} else {
 			c.drawQuota(b)
 		}
-	case id == idBankedStatus:
-		c.drawBankedResetStatus(b)
+	case id == idBankedRedeem:
+		c.drawResetButton(b, state)
 	case id == idPriceInfo:
 		c.drawPriceInfo()
 	case isPriceStar(id):
@@ -95,7 +95,7 @@ func (c *canvas) drawControl(id int, pressed, focused bool) {
 	}
 	if focused {
 		accent := blue
-		if id == idSave || id == idQuery && b.w > controlHeight || id == idSync {
+		if id == idSave || id == idQuery && b.w > controlHeight || id == idSync || id == idBankedRedeem {
 			accent = white
 		}
 		c.focusMark(b, accent)
@@ -298,6 +298,13 @@ func (c *canvas) drawAccount() {
 		} else if c.reading.metered() {
 			c.text(rect{32, y, 440, 36}, "按量计费，显示已结算金额", labelSize, body, left)
 		}
+	}
+	if c.shown(idBankedRedeem) && (c.banked.notice != "" || !c.enabled(idBankedRedeem)) && !c.banked.confirming {
+		tone := subtle
+		if c.banked.notice != "" && c.banked.notice != "已重置额度" {
+			tone = red
+		}
+		c.text(rect{484, y, 126, controlHeight}, c.bankedDetail(), 12, tone, right)
 	}
 	c.requestSummary(y+46, c.reading.performance)
 }

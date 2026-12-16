@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
-	"unsafe"
 
 	"github.com/Kingderman/cpa-quota-client/internal/quotaclient"
 )
@@ -13,7 +11,7 @@ import (
 const wmAppBankedReset = 0x8000 + 42
 
 const (
-	bankedTitle      = "Banked Reset"
+	bankedTitle      = "使用重置卡"
 	bankedTitleWidth = 101
 	bankedCountWidth = 58
 	bankedTextSize   = -13
@@ -101,11 +99,7 @@ func (a *desktop) confirmBankedReset() bool {
 	if a.banked.confirm != nil {
 		return a.banked.confirm()
 	}
-	const message = "将使用 1 张重置卡，恢复当前 Key 的所有已设限额度。\n\n历史账单保留，在途请求完成后仍计入额度。\n\n确认继续吗？"
-	const yesNoWarningDefaultNo = 0x0004 | 0x0030 | 0x0100
-	id, _, _ := messageBox.Call(a.hwnd, uintptr(unsafe.Pointer(wide(message))),
-		uintptr(unsafe.Pointer(wide("确认使用重置卡"))), yesNoWarningDefaultNo)
-	return id == 6 // IDYES
+	return a.showResetDialog()
 }
 
 func (a *desktop) redeemBankedReset() {
@@ -253,49 +247,47 @@ func (a *desktop) bankedDetail() string {
 
 func (a *desktop) bankedCaption() string {
 	if a.banked.status.Revision == "" {
-		return "重置卡，Banked Reset，" + a.bankedDetail()
+		return bankedTitle + "，" + a.bankedDetail()
 	}
-	return fmt.Sprintf("重置卡，Banked Reset，可用重置次数 %d。%s", a.banked.status.Remaining, a.bankedDetail())
+	return fmt.Sprintf("%s，可用重置次数 %d。%s", bankedTitle, a.banked.status.Remaining, a.bankedDetail())
 }
 
-func (c *canvas) drawBankedResetStatus(b rect) {
-	c.box(b, 0, white)
+func (c *canvas) drawResetButton(b rect, state buttonState) {
 	count := "—"
 	if c.banked.status.Revision != "" {
 		count = fmt.Sprint(c.banked.status.Remaining)
 	}
-	detail := c.bankedDetail()
-	if c.banked.status.Revision != "" && c.banked.status.Eligible &&
-		(c.banked.notice == "" || c.banked.notice == "已重置额度" && !c.enabled(idBankedRedeem)) {
-		c.resetTicket(b, count)
-		return
-	}
-	c.text(rect{b.x + 12, b.y + 1, bankedTitleWidth, 18}, "重置卡", bankedTextSize, body, left)
-	c.number(rect{b.x + b.w - 12 - bankedCountWidth, b.y + 1, bankedCountWidth, 18}, count, bankedTextSize, blueText, right)
-	tone := subtle
-	if strings.HasPrefix(detail, "结果待确认") {
-		tone = red
-	}
-	c.text(rect{b.x + 12, b.y + 19, b.w - 24, 17}, detail, 12, tone, left)
+	c.resetTicket(b, count, state)
 }
 
-// 缺口与虚线标明券面和余量的分界。右端按数字宽度扩展，最大支持七位数。
-func (c *canvas) resetTicket(b rect, count string) {
-	fill, fg := blue, white
-	if count == "0" {
-		fill, fg = pale, body
-	}
-	w := min(b.w-97, max(45, c.widthOf(count, -19, true)+24))
-	cut := b.x + b.w - w
-	c.box(rect{cut - 97, b.y, 97 + w, b.h}, 8, fill)
+func (c *canvas) ticketShape(b rect, cut int, fill, fg, bg color) {
+	c.box(b, min(12, b.h/4), fill)
 	for _, y := range []int{b.y, b.y + b.h} {
-		c.dot(cut, y, 4, white)
+		c.dot(cut, y, b.h/9, bg)
 	}
-	for i := 7; i < b.h-4; i += 5 {
+	for i := b.h/9 + 3; i < b.h-b.h/9-2; i += 5 {
 		c.boxARGB(rect{cut, b.y + i, 1, 2}, 0, 0x94000000|uintptr(fg))
 	}
-	c.glint(cut-77, b.y+b.h/2, 10, fg)
-	c.glint(cut-69, b.y+b.h/2-7, 4, fg)
-	c.text(rect{cut - 59, b.y, 54, b.h}, "重置卡", -15, fg, left)
-	c.number(rect{cut + 1, b.y, w - 2, b.h}, count, c.fitNumber(count, -19, w-8), fg, center)
+}
+
+// 整张票包括右侧数量都是同一点击目标。
+func (c *canvas) resetTicket(b rect, count string, state buttonState) {
+	c.box(b, 0, white)
+	fill, fg := blue, white
+	switch {
+	case state.disabled:
+		fill, fg = pale, body
+	case state.pressed:
+		fill = blueText
+	case state.hot:
+		fill = fastBlue
+	}
+	cut := b.x + b.w - bankedCountWidth - 6
+	c.ticketShape(b, cut, fill, fg, white)
+	x, y := b.x+20, b.y+b.h/2
+	c.glint(x, y, 10, fg)
+	c.glint(x+8, y-7, 4, fg)
+	c.text(rect{b.x + 38, b.y, cut - b.x - 40, b.h}, bankedTitle, -15, fg, left)
+	w := b.x + b.w - cut
+	c.number(rect{cut + 1, b.y, w - 2, b.h}, count, c.fitNumber(count, -18, w-7), fg, center)
 }

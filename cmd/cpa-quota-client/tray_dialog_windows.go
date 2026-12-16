@@ -77,11 +77,9 @@ func (a *desktop) closeDialog() closeChoice {
 	return closeCancel
 }
 
-func (a *desktop) initCloseDialog(h uintptr) bool {
-	a.tray.prompt = h
-	setText(h, "关闭"+title)
+func (a *desktop) positionDialog(h uintptr, width, height int) {
 	var frame windows.Rect
-	frame.Right, frame.Bottom = int32(a.px(closeWidth)), int32(a.px(closeHeight))
+	frame.Right, frame.Bottom = int32(a.px(width)), int32(a.px(height))
 	adjustWindowRect.Call(uintptr(unsafe.Pointer(&frame)), closeStyle, 0, 1)
 	w, ht := frame.Right-frame.Left, frame.Bottom-frame.Top
 	monitor, _, _ := monitorFromWindow.Call(a.hwnd, 2)
@@ -96,6 +94,12 @@ func (a *desktop) initCloseDialog(h uintptr) bool {
 	x := max(info.work.Left, min((anchor.Left+anchor.Right-w)/2, info.work.Right-w))
 	y := max(info.work.Top, min((anchor.Top+anchor.Bottom-ht)/2, info.work.Bottom-ht))
 	setWindowPos.Call(h, 0, uintptr(x), uintptr(y), uintptr(w), uintptr(ht), 0x14)
+}
+
+func (a *desktop) initCloseDialog(h uintptr) bool {
+	a.tray.prompt = h
+	setText(h, "关闭"+title)
+	a.positionDialog(h, closeWidth, closeHeight)
 	for _, btn := range closeButtons {
 		r := btn.bounds
 		x, y := a.px(r.x), a.px(r.y)

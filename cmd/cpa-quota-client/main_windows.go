@@ -27,6 +27,7 @@ const (
 	priceTimer       = 4
 	fastTimer        = 5
 	uiTimer          = 6
+	balanceTimer     = 7
 	wmAppUpdate      = 0x8000 + 20
 	wmAppUpdateReady = 0x8000 + 21
 )
@@ -59,6 +60,8 @@ type desktop struct {
 	page, returnPage          page
 	reading                   panelReading
 	quotaAmounts, overBalance bool
+	balanceEpoch              time.Time
+	balancePhase              float64
 	compact, narrow           bool
 	miniOffset                [2]int32
 	motionMode, motionDraft   int
@@ -324,6 +327,7 @@ func windowProc(h uintptr, m uint32, w, l uintptr) uintptr {
 			a.stopUI()
 		}
 		a.animateFast(time.Now(), w != 0, false)
+		a.syncBalance(w != 0)
 	case 0x001a: // WM_SETTINGCHANGE
 		if !a.animateUI() {
 			a.stopMetricMotion()
@@ -331,11 +335,13 @@ func windowProc(h uintptr, m uint32, w, l uintptr) uintptr {
 			a.stopUI()
 		}
 		a.syncFastMotion(time.Now())
+		a.syncBalance(a.panelVisible())
 	case wmSize:
 		a.stopUI()
 		a.stopMetricMotion()
 		a.stopPriceMotion()
 		a.animateFast(time.Now(), w != 1 && a.panelVisible(), false)
+		a.syncBalance(w != 1 && a.panelVisible())
 		if w == 1 { // SIZE_MINIMIZED
 			if !a.floatVisible() {
 				a.pauseFastStatus()
@@ -358,6 +364,8 @@ func windowProc(h uintptr, m uint32, w, l uintptr) uintptr {
 		switch w {
 		case uiTimer:
 			a.tickUI(time.Now())
+		case balanceTimer:
+			a.tickBalance(time.Now())
 		case metricTimer:
 			a.tickMetricMotion(time.Now())
 		case priceTimer:
@@ -402,6 +410,7 @@ func windowProc(h uintptr, m uint32, w, l uintptr) uintptr {
 		return 0
 	case wmDestroy:
 		a.stopUI()
+		a.syncBalance(false)
 		a.clearFastStatus()
 		a.stopFastMotion()
 		a.cancelUpdate()

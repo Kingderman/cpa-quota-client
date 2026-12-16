@@ -22,7 +22,8 @@
 | 图标 | 27 个矢量符号以中心定位。点击范围由外层按钮决定。展开和收起方向相反，刷新只用于重新查询或同步 | [icons_windows.go](../cmd/cpa-quota-client/icons_windows.go) |
 | 原生交互 | 每个按钮有可访问名称，常用图标提供悬停提示。主导航方向键移动焦点，按回车确认切页，避免误丢设置草稿 | [controls_windows.go](../cmd/cpa-quota-client/controls_windows.go) · [tooltip_windows.go](../cmd/cpa-quota-client/tooltip_windows.go) |
 | 缩放 | 按 96 DPI 布局，统一计算物理像素边界。边框与分隔线使用单个物理像素。数字按实际字宽适配 | [canvas_windows.go](../cmd/cpa-quota-client/canvas_windows.go) |
-| 余额与重置卡 | 进度条端点的小表情持续 1.7 秒。券面带缺口和虚线，独立的使用按钮需要二次确认。仅在确认成功并拿到新额度后播放 2.6 秒的彩色光带或礼花，结束时恢复静态页面 | [balance_motion_windows.go](../cmd/cpa-quota-client/balance_motion_windows.go) · [banked_reset_windows.go](../cmd/cpa-quota-client/banked_reset_windows.go) · [reset_motion_windows.go](../cmd/cpa-quota-client/reset_motion_windows.go) |
+| 余额条 | 六档纹样和表情常驻。开启动效后，只有可见的总额轨道保持动态，移入指针另有短动画 | [balance_motion_windows.go](../cmd/cpa-quota-client/balance_motion_windows.go) · [balance_track_windows.go](../cmd/cpa-quota-client/balance_track_windows.go) |
+| 重置卡 | 数量和操作共用一个票券按钮。[确认窗](images/reset-confirm.png)展示张数变化，焦点默认在取消。服务端确认并刷新余额成功后播放 4 秒星空与烟花，点击或按 Esc 可跳过 | [banked_reset_windows.go](../cmd/cpa-quota-client/banked_reset_windows.go) · [reset_dialog_windows.go](../cmd/cpa-quota-client/reset_dialog_windows.go) · [reset_motion_windows.go](../cmd/cpa-quota-client/reset_motion_windows.go) |
 | 动效 | 主窗进入详情约 260 毫秒，返回约 210 毫秒。切换方向时从当前进度继续。开关与分段滑块采用临界阻尼。默认跟随系统，也可在设置中关闭 | [metric_motion_windows.go](../cmd/cpa-quota-client/metric_motion_windows.go) · [ui_motion_windows.go](../cmd/cpa-quota-client/ui_motion_windows.go) |
 
 布局与文案参考 Apple 人机界面指南中的 [Layout](https://developer.apple.com/design/human-interface-guidelines/layout)、[Segmented controls](https://developer.apple.com/design/human-interface-guidelines/segmented-controls) 和 [Writing](https://developer.apple.com/design/human-interface-guidelines/writing)。保留 Windows 原生窗口、菜单、编辑框和键盘操作。
@@ -35,10 +36,10 @@
 $previous = $env:CPA_UI_PREVIEW_DIR
 try {
     $env:CPA_UI_PREVIEW_DIR = Join-Path (Get-Location) 'build\ui-preview'
-    go test -count=1 -run 'TestDesignSystem|TestSegmentKeys|TestCompactLayout|TestAccountOverview|TestOverviewSessionScope' ./cmd/cpa-quota-client
+    go test -count=1 -run 'TestDesignSystem|TestSegmentKeys|TestCompactLayout|TestAccountOverview|TestResetDialog|TestOverviewSessionScope' ./cmd/cpa-quota-client
 } finally {
     $env:CPA_UI_PREVIEW_DIR = $previous
 }
 ```
 
-在 `build/ui-preview` 核对 `mini-144.png`、`account-120.png`、`account-board-120.png` 和 `ui-kit-144.png`。分别对应[小窗](images/compact.png)、[概览](images/overview.png)、[全部会话](images/multiple.png)和[组件样张](images/ui-kit.png)。修改交互时也要运行[原生窗口测试](client-quota.md#在本机验证界面)。
+在 `build/ui-preview` 核对 `mini-144.png`、`account-120.png`、`account-board-120.png`、`confirm-3-120.png` 和 `ui-kit-144.png`。分别对应[小窗](images/compact.png)、[概览](images/overview.png)、[全部会话](images/multiple.png)、[重置确认](images/reset-confirm.png)和[组件样张](images/ui-kit.png)。修改交互时也要运行[原生窗口测试](client-quota.md#在本机验证界面)。

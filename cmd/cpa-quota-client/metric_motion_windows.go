@@ -240,7 +240,7 @@ func (m *metricMotion) render(p float64) bool {
 	c := m.frame
 	defer c.finishGraphics()
 	if m.reset != nil {
-		return m.reset.render(c, m.detail, p)
+		return m.reset.render(c, m.detail, m.home, p)
 	}
 	if m.entrance.w > 0 {
 		c.box(m.entrance, 0, white)

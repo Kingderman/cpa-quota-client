@@ -160,15 +160,21 @@ func (a *desktop) accountFrames(t *testing.T, dir string) {
 	}
 	slide.close()
 	a.closeMetric()
-	for k, cents := range []int{5000, 3680, 420, 0} {
+	for k, cents := range []int{5000, 3680, 2300, 1050, 420, 0} {
 		setAccount(a, cents)
 		c := a.newCanvas(a.controlBounds(idQuota))
-		for i := range 51 {
-			a.transitions = map[int]transition{idQuota: {value: float64(i) / 51, to: 1, last: idQuota}}
+		for i := range 72 {
+			a.balancePhase = float64(i) / 180
+			if i < 51 {
+				a.transitions = map[int]transition{idQuota: {value: float64(i) / 51, to: 1, last: idQuota}}
+			} else {
+				a.transitions = nil
+			}
 			c.drawControl(idQuota, false, false)
-			a.savePreview(t, dir, fmt.Sprintf("balance-%03d", k*51+i), previewImage(c))
+			a.savePreview(t, dir, fmt.Sprintf("balance-%03d", k*72+i), previewImage(c))
 		}
 		c.close()
+		a.balancePhase = 0
 		a.transitions = nil
 	}
 	setAccount(a, 420)
@@ -182,8 +188,9 @@ func (a *desktop) accountFrames(t *testing.T, dir string) {
 		t.Fatal("重置动画初始化失败")
 	}
 	defer m.close()
-	for i := 0; i <= 156; i++ {
-		if !m.render(float64(i) / 156) {
+	frames := int(m.duration * 60 / time.Second)
+	for i := 0; i <= frames; i++ {
+		if !m.render(float64(i) / float64(frames)) {
 			t.Fatal("重置动画绘制失败")
 		}
 		a.savePreview(t, dir, fmt.Sprintf("reset-%03d", i), previewImage(m.frame))
@@ -288,4 +295,23 @@ func TestAccountCelebrationNative(t *testing.T) {
 		t.Fatal("移出再进入应能重播")
 	}
 	app.stopUI()
+	app.syncBalance(true)
+	if app.balanceEpoch.IsZero() {
+		t.Fatal("可见余额应启动常驻彩蛋")
+	}
+	app.tickBalance(app.balanceEpoch.Add(1500 * time.Millisecond))
+	if app.balancePhase != .25 {
+		t.Fatal("余额动画未按单调时钟更新")
+	}
+	app.motionMode = 2
+	app.syncBalance(true)
+	if !app.balanceEpoch.IsZero() || app.balancePhase != 0 {
+		t.Fatal("关闭动效应停止常驻定时器")
+	}
+	app.motionMode = 1
+	app.syncBalance(true)
+	showWindow.Call(app.hwnd, swHide)
+	if !app.balanceEpoch.IsZero() {
+		t.Fatal("隐藏到托盘后仍在播放余额动画")
+	}
 }

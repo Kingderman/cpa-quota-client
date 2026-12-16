@@ -7,10 +7,10 @@ import (
 
 // 动效只消费已经确认的两份读数，不参与兑换、刷新或次数计算。
 type resetEffect struct {
-	track, ticket rect
-	from, to      float64
-	sweep, badge  bool
-	amountEdge    int
+	track, ticket  rect
+	from, to       float64
+	sweep          bool
+	value, percent string
 }
 
 func (a *desktop) celebrateReset(before panelReading) {
@@ -29,20 +29,27 @@ func (a *desktop) newResetMotion(before panelReading) *metricMotion {
 		return nil
 	}
 	_, old := before.totalBalance()
-	_, next := a.reading.totalBalance()
+	amount, next := a.reading.totalBalance()
 	r := &resetEffect{track: balanceTrack(a.controlBounds(idQuota)), ticket: a.controlBounds(idBankedStatus),
 		from: barPercent(old), to: barPercent(next)}
 	// 旧版分档、在途请求或缺少比例的回执不应被强行画成满格。
 	r.sweep = before.totalOnly() && a.reading.totalOnly() && old != "" && next != "" && r.to > r.from
 	area := rect{0, 0, pageWidth, pageHeight}
-	m := &metricMotion{entrance: area, frame: a.newCanvas(area), detail: a.metricSnapshot(nil), duration: 2600 * time.Millisecond, reset: r}
-	if m.frame == nil || m.detail == nil {
+	m := &metricMotion{entrance: area, frame: a.newCanvas(area), home: a.newCanvas(area), detail: a.metricSnapshot(nil), duration: 4 * time.Second, reset: r}
+	if m.frame == nil || m.detail == nil || m.home == nil {
 		m.close()
 		return nil
 	}
-	_, value, _ := a.balanceText()
-	r.amountEdge = 38 + min(610, m.frame.widthOf(value, -52, true))
-	r.badge = a.reading.totalOnly() && r.amountEdge < 348
+	m.home.resetSky()
+	if a.reading.totalOnly() {
+		r.value, r.percent = amount, next
+		if r.to == 0 && next != "" && m.frame.quotaPercentColor(0, 0) != red {
+			r.percent = "<0.1%"
+		}
+		if amount == "" {
+			r.value, r.percent = next, ""
+		}
+	}
 	if !m.render(0) {
 		m.close()
 		return nil
@@ -50,119 +57,162 @@ func (a *desktop) newResetMotion(before panelReading) *metricMotion {
 	return m
 }
 
-func (r *resetEffect) render(c, base *canvas, p float64) bool {
-	ok, _, _ := bitBlt.Call(c.dc, 0, 0, uintptr(c.width), uintptr(c.height), base.dc, 0, 0, 0x00cc0020)
-	if ok == 0 || p >= 1 {
-		return ok != 0
+func resetEase(p float64) float64 {
+	p = min(1., max(0., p))
+	return p * p * (3 - 2*p)
+}
+
+func (r *resetEffect) render(c, base, sky *canvas, p float64) bool {
+	area := rect{0, 0, pageWidth, pageHeight}
+	if p >= 1 {
+		return c.metricLayer(base, area, 0, 0, 1)
+	}
+	ok, _, _ := bitBlt.Call(c.dc, 0, 0, uintptr(c.width), uintptr(c.height), sky.dc, 0, 0, 0x00cc0020)
+	if ok == 0 {
+		return false
+	}
+	// 先淡出概览，再展开夜空轨道，避免转场时两套金额和进度条叠印。
+	if p < .09 && !c.metricLayer(base, area, 0, 0, .98*(1-resetEase(p/.09))) {
+		return false
 	}
 	b := r.track
+	b.x += 78
+	b.w = pageWidth - 2*b.x
+	b.y += 96
 	y := b.y + b.h/2
-	if r.sweep {
-		u := min(1., max(0., (p-.18)/.32))
-		pct := r.from + (r.to-r.from)*(.5-.5*math.Cos(math.Pi*u))
-		x := b.x + int(math.Round(float64(b.w)*pct/100))
-		if u < 1 {
-			// 清除目标条的抗锯齿边缘，数字始终保留服务端实际回执。
-			c.box(b.inset(-2), 0, white)
-			fill := blue
-			if pct <= 10 {
-				fill = red
-			}
-			c.bar(b, pct, fill)
-			if p < .18 {
-				r.launch(c, x, y, p/.18)
-			} else {
-				c.resetComet(b, x, y, u)
-			}
-		}
-		if u > 0 {
-			// 从进度条经过的位置依次升起星屑。
-			for i := range 36 {
-				k := (float64(i) + .5) / 36
-				t := (p - .18 - .32*k) / .22
-				if t <= 0 || t >= 1 {
-					continue
-				}
-				q := r.from + (r.to-r.from)*(.5-.5*math.Cos(math.Pi*k))
-				sx := b.x + int(float64(b.w)*q/100)
-				dy := (10 + i*23%22) * (1 - 2*(i%2))
-				c.glint(sx+int(9*t), y+int(float64(dy)*t), int(math.Round(float64(2+i%5)*math.Sin(math.Pi*t))), festive[i%len(festive)])
-			}
-		}
-	} else {
-		y = r.ticket.y + r.ticket.h/2
+	c.shootingStars(p)
+	if p >= .45 {
+		t := (p - .45) / .55
+		c.resetFireworks(t)
+		c.resetConfetti(396, t)
 	}
-	// 无法比较两份余额时，从票券直接放礼花，保留每一档的原始数值和进度。
-	burst := .48
-	if !r.sweep {
-		burst = .12
-	}
-	if p >= burst {
-		t := (p - burst) / (1 - burst)
-		c.resetConfetti(y, t)
-		if r.sweep && t < .31 {
-			// 触及新值时让亮纹沿已恢复的轨道回弹。
-			end := int(math.Round(float64(b.w) * r.to / 100))
-			f := t / .31
-			for i := range 16 {
-				x := int((1-math.Sin(f*math.Pi*.5))*float64(end)) + i*6
-				if x >= end {
+
+	x := pageWidth / 2
+	if r.sweep && p >= .09 {
+		u := resetEase((p - .21) / .28)
+		pct := r.from + (r.to-r.from)*u
+		w := int(math.Round(float64(b.w) * pct / 100))
+		x = b.x + w
+		c.box(b, b.h/2, 0x354477)
+		if w > 0 {
+			for i := range 5 {
+				ex := 2 + i*3
+				c.boxARGB(rect{b.x - ex, b.y - ex, w + 2*ex, b.h + 2*ex}, b.h/2+ex, uintptr(42-i*8)<<24|0x177aff)
+			}
+			c.box(rect{b.x, b.y, w, b.h}, b.h/2, 0x287bff)
+			c.wave(b, w, p*4, 0x68e9ff, 2.6)
+		}
+		if p > .21 && u < 1 {
+			c.resetComet(b, x, y, u)
+		}
+		for i := range 60 {
+			k := (float64(i) + .5) / 60
+			t := (p - .21 - .28*k) / .2
+			if t <= 0 || t >= 1 {
+				continue
+			}
+			q := r.from + (r.to-r.from)*resetEase(k)
+			sx := b.x + int(float64(b.w)*q/100)
+			dy := (22 + i*37%92) * (1 - 2*(i%2))
+			if sx > 255 && sx < pageWidth-255 {
+				dy /= 4
+			}
+			c.glint(sx+int(14*t), y+int(float64(dy)*t), int(math.Round(float64(2+i%5)*math.Sin(math.Pi*t))), festive[i%len(festive)])
+		}
+		if p > .49 && p < .65 {
+			t := (p - .49) / .16
+			c.resetFlare(x, y, int(74*(1-t)), 0x8bf8ff)
+			for i := range 18 {
+				d := int((1-math.Sin(t*math.Pi*.5))*float64(w)) + i*7
+				if d >= w {
 					break
 				}
-				alpha := uintptr(185 * (1 - f) * (1 - float64(i)/16))
-				c.boxARGB(rect{b.x + x, y - 2, min(6, end-x), 4}, 0, alpha<<24|uintptr(white))
+				alpha := uintptr(236 * (1 - t) * (1 - float64(i)/18))
+				c.boxARGB(rect{b.x + d, y - 4, min(7, w-d), 8}, 0, alpha<<24|uintptr(white))
 			}
-		}
-		// 保留彩纸的运动轨迹，让主读数和刷新按钮压在彩纸上方。
-		if c.reading.totalOnly() {
-			for _, region := range []rect{{24, 130, r.amountEdge - 24, 57}, {654, 142, 164, 40}, {687, 82, 128, 40}} {
-				if !c.metricLayer(base, region, 0, 0, .91) {
-					return false
-				}
-			}
-		}
-		if r.badge {
-			lift := int(math.Round(28 * math.Exp(-11*t) * math.Cos(17*t)))
-			x, y := pageWidth/2, b.y-52+lift
-			c.box(rect{x - 62, y - 19, 124, 38}, 19, ink)
-			c.dot(x-39, y, 10, fastBlue)
-			c.shape(white, 2.1, x-44, y, x-40, y+4, x-34, y-4)
-			c.text(rect{x - 21, y - 19, 76, 38}, "重置成功", -16, white, center)
-		}
-		if t > .72 {
-			fade := (t - .72) / .28
-			return c.metricLayer(base, rect{0, 0, pageWidth, pageHeight}, 0, 0, fade*fade*(3-2*fade))
 		}
 	}
-	return true
+	if p >= .09 && p < .15 && !c.metricLayer(sky, rect{0, y - 32, pageWidth, 64}, 0, 0, 1-resetEase((p-.09)/.06)) {
+		return false
+	}
+	if p < .21 {
+		r.launch(c, x, y, p/.21)
+	} else if p < .31 {
+		origin := pageWidth / 2
+		if r.sweep {
+			origin = b.x + int(math.Round(float64(b.w)*r.from/100))
+		}
+		c.resetFlare(origin, y, int(66*(.31-p)/.10), 0x7beaff)
+	}
+	if p >= .22 {
+		r.receipt(c, p)
+		if p < .28 && !c.metricLayer(sky, rect{72, 94, pageWidth - 144, 190}, 0, 0, 1-resetEase((p-.22)/.06)) {
+			return false
+		}
+	}
+	if p > .85 && !c.metricLayer(sky, area, 0, 0, resetEase((p-.85)/.08)) {
+		return false
+	}
+	return p <= .93 || c.metricLayer(base, area, 0, 0, resetEase((p-.93)/.07))
+}
+
+func (r *resetEffect) receipt(c *canvas, p float64) {
+	x := pageWidth / 2
+	dy := int(15 * (1 - resetEase((p-.22)/.1)))
+	if p > .47 {
+		k := (p - .47) * 15
+		dy -= int(14 * math.Exp(-k) * math.Sin(k*4))
+	}
+	y := 188 + dy
+	if p < .47 {
+		c.glint(x, y-53, 20, 0x74eaff)
+		c.glint(x+19, y-68, 7, white)
+	} else {
+		c.resetFlare(x, y-53, 49, 0x47baff)
+		c.dot(x, y-53, 24, 0x237aff)
+		c.arc(x, y-53, 24, 0, 360, 2, 0x95edff)
+		c.shape(white, 3.5, x-10, y-53, x-3, y-46, x+11, y-60)
+	}
+	if r.value == "" {
+		c.text(rect{0, y - 6, pageWidth, 66}, "额度已重置", -36, white, center)
+		return
+	}
+	c.text(rect{0, y - 21, pageWidth, 34}, "重置成功", -19, 0xd5f4ff, center)
+	c.number(rect{80, y + 12, pageWidth - 160, 78}, r.value, c.fitNumber(r.value, -56, pageWidth-164), white, center)
+	s := "剩余额度"
+	if r.percent != "" {
+		s += "  " + r.percent
+	}
+	c.text(rect{50, 333, pageWidth - 100, 40}, s, -17, 0xc2e8ff, center)
 }
 
 // 票根从卡片升起，沿抛物线落在原余额端点。
 func (r *resetEffect) launch(c *canvas, x, y int, t float64) {
-	sx, sy := r.ticket.x+r.ticket.w-71, r.ticket.y+r.ticket.h/2
-	for i := 12; i >= 0; i-- {
-		u := t - float64(i)*.018
+	sx, sy := r.ticket.x+r.ticket.w/2, r.ticket.y+r.ticket.h/2
+	for i := 20; i >= 0; i-- {
+		u := t - float64(i)*.011
 		if u < 0 {
 			continue
 		}
-		px := sx + int(math.Round(float64(x-sx)*u*u*(3-2*u)))
-		// 票根经过余额和比例下方时贴近进度条，避免遮住数字。
-		clearance := min(1., max(0., float64(min(px-r.amountEdge, 652-px))/108))
-		py := sy + int(math.Round(float64(y-sy)*u-(23+49*clearance)*4*u*(1-u)))
+		// 途经舞台中央，再加速落向原余额端点。
+		f := resetEase(u * 2)
+		g := resetEase((u - .5) * 2)
+		px := sx + int(float64(pageWidth/2-sx)*f+float64(x-pageWidth/2)*g)
+		py := sy + int(float64(y-sy)*u-138*math.Sin(math.Pi*u))
 		if i > 0 {
-			c.glint(px, py, 8-i/2, festive[i%3])
+			c.glint(px, py, 11-i/2, festive[i%3])
 			continue
 		}
-		c.box(rect{px - 21, py - 14, 42, 28}, 7, white)
-		c.box(rect{px - 19, py - 12, 38, 24}, 6, fastBlue)
-		for _, off := range []int{-12, 12} {
-			c.dot(px+8, py+off, 3, white)
-		}
-		c.glint(px-4, py, 9, white)
+		size := int(24 + 44*math.Pow(math.Sin(math.Pi*u), 2))
+		c.resetFlare(px, py, size+26, 0x3796ff)
+		c.box(rect{px - size - 2, py - size/2 - 2, 2*size + 4, size + 4}, 10, 0x90efff)
+		c.ticketShape(rect{px - size, py - size/2, 2 * size, size}, px+size/2, fastBlue, white, 0x233b82)
+		c.glint(px-size/4, py, size/3, white)
+		c.glint(px+size/20, py-size/4, size/9, white)
 	}
 }
 
-var festive = [...]color{0x237aff, 0x8254ff, 0x00c8df, 0xffb317, 0xff6584, 0x00c797}
+var festive = [...]color{0x6cbcff, 0xbb8bff, 0x59ebff, 0xffd566, 0xff81b5, 0x52ffcd}
 
 func (c *canvas) resetComet(b rect, x, y int, u float64) {
 	span := min(x-b.x, 220)
@@ -186,12 +236,9 @@ func (c *canvas) resetComet(b rect, x, y int, u float64) {
 		c.box(rect{x - w, y - 4, w, 8}, 4, festive[(i+1)%3])
 	}
 	c.box(rect{x - span/2, y - 1, span / 2, 2}, 1, white)
-	for i := range 12 {
-		r := 36 - 2*i
-		c.boxARGB(rect{x - r, y - r, r * 2, r * 2}, r, uintptr(3+i*2)<<24|uintptr(festive[0]))
-	}
-	c.glint(x, y, 22+int(4*math.Sin(6*math.Pi*u)), festive[3])
-	c.glint(x, y, 16, white)
+	c.resetFlare(x, y, 54, 0x2f96ff)
+	c.glint(x, y, 31+int(5*math.Sin(6*math.Pi*u)), festive[3])
+	c.glint(x, y, 23, white)
 }
 
 func (c *canvas) resetConfetti(y int, t float64) {
@@ -205,7 +252,7 @@ func (c *canvas) resetConfetti(y int, t float64) {
 		}
 		x := sx + side*int(float64(120+i*107%775)*f+10*math.Sin(15*f+float64(i)))
 		py := y + int(f*(820*f-float64(130+i*79%612)))
-		if x < 0 || x > pageWidth || py < 68 || py > pageHeight {
+		if x < 0 || x > pageWidth || py < 0 || py > pageHeight || (x > 250 && x < pageWidth-250 && py < 375 && py > 100) {
 			continue
 		}
 		col := festive[(i+i/6)%len(festive)]

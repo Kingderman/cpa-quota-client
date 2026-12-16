@@ -61,7 +61,6 @@ const (
 	idQuery
 	idQuotaPercent
 	idQuotaAmount
-	idBankedStatus
 	idBankedRedeem
 	idSessionPick
 	idStats
@@ -84,6 +83,8 @@ const (
 	idPriceStar = idQuota + 1
 	idPriceRow  = idPriceStar + priceRows
 	idEnd       = idPriceRow + priceRows
+	// 票面读数与操作共用一个原生按钮和一个可访问名称。
+	idBankedStatus = idBankedRedeem
 )
 
 var controls = func() [idEnd]control {
@@ -101,8 +102,7 @@ var controls = func() [idEnd]control {
 		idQuery:          {overview, action, "查询额度", rect{690, 84, 122, controlHeight}},
 		idQuotaPercent:   {overview, action, "百分比", rect{179, 84, 85, controlHeight}},
 		idQuotaAmount:    {overview, action, "金额", rect{264, 84, 85, controlHeight}},
-		idBankedStatus:   {overview, readout, "重置卡", rect{488, 238, 190, controlHeight}},
-		idBankedRedeem:   {overview, action, "使用重置卡", rect{690, 238, 122, controlHeight}},
+		idBankedRedeem:   {overview, action, bankedTitle, rect{622, 238, 190, controlHeight}},
 		idSync:           {prices, action, "同步价格", rect{688, 97, 130, controlHeight}},
 		idOrderNewest:    {prices, action, "最新优先", rect{226, 97, 90, controlHeight}},
 		idOrderPriceAsc:  {prices, action, "输入价升序", rect{316, 97, 90, controlHeight}},
@@ -198,7 +198,7 @@ func (a *desktop) shown(id int) bool {
 		return !a.fullList() && a.configured() && a.reading.tiered()
 	case id == idQuota || id == idQuery:
 		return !a.fullList()
-	case id == idBankedStatus || id == idBankedRedeem:
+	case id == idBankedRedeem:
 		return a.configured() && !a.fullList()
 	case id == idSessionExpand:
 		return a.listing() && len(a.sessions) > sessionRows
@@ -295,19 +295,8 @@ func (a *desktop) label(id int) string {
 		return "请稍候…"
 	case id == idQuery && a.request.cancel != nil:
 		return "查询中…"
-	case id == idBankedStatus:
+	case id == idBankedRedeem:
 		return a.bankedCaption()
-	case id == idBankedRedeem && a.banked.phase == bankedRedeem:
-		return "重置中…"
-	case id == idBankedRedeem && a.banked.phase == bankedRecheck:
-		return "核对中…"
-	case id == idBankedRedeem && a.banked.notice == "已重置额度" && !a.enabled(id):
-		return "已重置额度"
-	case id == idBankedRedeem && a.banked.status.Eligible && a.banked.status.Revision != "" && !a.enabled(id) && a.banked.phase == bankedIdle:
-		if a.banked.status.Remaining == 0 {
-			return "暂无重置卡"
-		}
-		return "暂无可重置用量"
 	case id == idSync && a.request.cancel != nil:
 		return "同步中…"
 	case id >= idRemember && id <= idStartup:
@@ -414,6 +403,7 @@ func (a *desktop) refresh() {
 func (a *desktop) syncControls(start, end int) {
 	resized := a.resizeForView()
 	a.syncFastMotion(time.Now())
+	a.syncBalance(a.panelVisible())
 	wasLoading := a.loading
 	a.loading = true
 	defer func() { a.loading = wasLoading }()
@@ -425,7 +415,7 @@ func (a *desktop) syncControls(start, end int) {
 			// 隐藏控件仍能通过原生辅助功能读取名称。切页、末页、筛选和
 			// 空表不应留有不可见的旧读数。编辑框的草稿由页面切换单独管理。
 			if controls[id].kind == readout || id >= idPriceStar || isSessionRow(id) ||
-				(id >= idStats && id <= idCache) || id == idTrend || id == idSessionPick {
+				(id >= idStats && id <= idCache) || id == idTrend || id == idSessionPick || id == idBankedStatus {
 				setText(a.handles[id], "")
 			}
 			continue
@@ -488,10 +478,10 @@ func (a *desktop) isButton(h uintptr) bool {
 // 在价格搜索框中按 Enter 不联网。
 func (a *desktop) intercept(m winMsg) bool {
 	if a.motion != nil && a.motion.entrance.w > 0 && (m.Message == wmLButtonDown || m.Message == wmKeyDown) {
-		dismiss := a.motion.reset != nil && m.Message == wmKeyDown && m.WParam == 27
+		dismiss := a.motion.reset != nil
 		a.stopMetricMotion()
 		if dismiss {
-			return true // 按 Esc 跳过庆祝时，不再触发关闭主窗。
+			return true // 首次点击或按键只跳过庆祝，不透传给被覆盖的按钮。
 		}
 	}
 	switch m.Message {

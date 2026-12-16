@@ -9,7 +9,7 @@ import (
 const balanceDuration = 1700 * time.Millisecond
 
 func balanceTrack(b rect) rect {
-	return rect{32, b.y + 85, 780, 8}
+	return rect{32, b.y + 82, 780, 14}
 }
 
 func (a *desktop) balanceVisible() bool {
@@ -18,6 +18,34 @@ func (a *desktop) balanceVisible() bool {
 	}
 	_, pct := a.reading.totalBalance()
 	return pct != ""
+}
+
+// 只有主窗可见且有总额比例时才维持低频波纹。和悬停的短动画分开计时。
+func (a *desktop) syncBalance(visible bool) {
+	active := visible && a.balanceVisible() && !a.tray.disposed && a.animateUI()
+	if active == !a.balanceEpoch.IsZero() {
+		return
+	}
+	if active {
+		if id, _, _ := setTimer.Call(a.hwnd, balanceTimer, 40, 0); id != 0 {
+			a.balanceEpoch = time.Now()
+		}
+	} else {
+		killTimer.Call(a.hwnd, balanceTimer)
+		a.balanceEpoch = time.Time{}
+		a.balancePhase = 0
+		invalidate(a.handles[idQuota])
+	}
+}
+
+func (a *desktop) tickBalance(now time.Time) {
+	if a.balanceEpoch.IsZero() || a.motion != nil || a.banked.confirming {
+		return
+	}
+	a.balancePhase = math.Mod(now.Sub(a.balanceEpoch).Seconds()/6, 1)
+	if _, playing := a.transitions[idQuota]; !playing {
+		invalidate(a.handles[idQuota])
+	}
 }
 
 func (a *desktop) playBalance() {
@@ -58,12 +86,9 @@ func (c *canvas) balanceBar(b rect, pct float64, tone color) {
 		pct = 100 / float64(c.px(bar.w))
 	}
 	c.bar(bar, pct, tone)
-	t, ok := c.transitions[idQuota]
-	if !ok {
-		return
-	}
-	p := t.value
+	p := c.transitions[idQuota].value
 	w := int(math.Round(float64(bar.w) * min(pct, 100) / 100))
+	c.trackPattern(bar, w, pct, empty)
 	if p < .32 && w > 8 {
 		u := p / .32
 		span := min(w, 54)
@@ -71,39 +96,33 @@ func (c *canvas) balanceBar(b rect, pct float64, tone color) {
 		alpha := uintptr(116 * math.Sin(math.Pi*u))
 		c.boxARGB(rect{x, bar.y + 2, span, 4}, 2, alpha<<24|uintptr(white))
 	}
-	if p < .21 || p >= 1 {
-		return
-	}
-	// 小表情从端点弹出，在靠近两侧时略微内收，避免越过读数区。
-	pop := min(1., (p-.21)/.11, (1-p)/.11)
-	r := int(math.Round(11 * (1 - math.Pow(1-pop, 3))))
-	if r == 0 {
-		return
-	}
-	x := bar.x + max(9, min(bar.w-9, w))
+	// 端点常驻，查询或悬停时才跳跃。边缘内收，避免裁切。
+	phase := min(1., max(0., (p-.18)/.68))
+	r := 13
+	x := bar.x + max(10, min(bar.w-10, w))
 	y := bar.y + bar.h/2
-	phase := min(1., max(0., (p-.26)/.52))
 	if empty {
-		y -= int(math.Round(2 * math.Pow(math.Sin(phase*math.Pi), 2)))
+		y -= int(math.Round(2 * math.Pow(math.Sin((phase+2*c.balancePhase)*math.Pi), 2)))
 	} else if pct <= 30 {
 		x += int(math.Round(2 * math.Sin(phase*math.Pi*4) * math.Sin(phase*math.Pi)))
 	} else {
 		hop := math.Abs(math.Sin(phase*math.Pi*2)) * (1 - phase)
-		y -= int(math.Round(11 * hop))
+		y -= int(math.Round(8 * hop))
 	}
-	c.dot(x, y, r+1, white)
+	c.dot(x, y, r+2, white)
 	c.dot(x, y, r, tone)
-	if r < 9 {
-		return
-	}
 	switch {
 	case empty:
 		for _, dx := range []int{-4, 4} {
 			c.shape(white, 1.6, x+dx-1, y, x+dx+1, y)
 		}
 		c.dot(x, y+4, 1, white)
-		rise := int(math.Round(phase * 5))
+		rise := int(math.Round(4 - 4*math.Cos(4*math.Pi*c.balancePhase)))
 		c.shape(body, 1.5, x+14, y-5-rise, x+19, y-5-rise, x+14, y-rise, x+19, y-rise)
+	case pct <= 10:
+		c.shape(white, 1.8, x-7, y-4, x-3, y-2, x-7, y)
+		c.shape(white, 1.8, x+7, y-4, x+3, y-2, x+7, y)
+		c.arc(x, y+6, 3, 210, 120, 1.6, white)
 	case pct <= 30:
 		c.dot(x-4, y-2, 1, white)
 		c.dot(x+4, y-2, 1, white)
@@ -113,18 +132,15 @@ func (c *canvas) balanceBar(b rect, pct float64, tone color) {
 			c.arc(x+dx, y-1, 2, 195, 150, 1.5, white)
 		}
 		c.arc(x, y, 5, 40, 100, 1.6, white)
-		for i, dx := range []int{-19, -30} {
-			d := int(math.Round(4 * math.Pow(math.Sin((phase+float64(i)*.25)*math.Pi), 2)))
-			if d < 1 {
-				continue
-			}
-			sx, sy := x+dx, y-9+i*9
-			c.shape(blue, 1.5, sx-d, sy, sx+d, sy)
-			c.shape(blue, 1.5, sx, sy-d, sx, sy+d)
-		}
+		c.glint(x-19, y-11, 5, blue)
+		c.glint(x-29, y-9, 3, blue)
+	case pct <= 60:
+		c.dot(x-4, y-2, 1, white)
+		c.dot(x+4, y-2, 1, white)
+		c.shape(white, 1.6, x-3, y+4, x+3, y+4)
 	default:
 		c.shape(white, 1.8, x-4, y-3, x-4, y-1)
-		if p > .47 && p < .63 {
+		if p > .47 && p < .63 || c.balancePhase > .72 && c.balancePhase < .75 {
 			c.shape(white, 1.6, x+2, y-2, x+5, y-2)
 		} else {
 			c.shape(white, 1.8, x+4, y-3, x+4, y-1)
