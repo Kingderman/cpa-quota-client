@@ -37,7 +37,7 @@ func (a *desktop) fastSurfaces(now time.Time, panel, dial bool) (out fastTargets
 		if v := a.inspect; v.tab == idSpeedTab && (v.status == "运行中" || v.status == "已完成") {
 			out.detail = a.isFast(v.task, now)
 		}
-	case a.listing():
+	case a.listing() && !a.mini():
 		for i := range out.rows {
 			s, ok := a.sessionAt(i)
 			if !ok {
@@ -46,7 +46,7 @@ func (a *desktop) fastSurfaces(now time.Time, panel, dial bool) (out fastTargets
 			out.rows[i] = a.isFast(s, now)
 		}
 	default:
-		if s, ok := a.detail(); ok {
+		if s, ok := a.currentTask(); ok {
 			out.card = a.isFast(s, now)
 		}
 	}
@@ -73,7 +73,7 @@ func (a *desktop) animateFast(now time.Time, panel, tick bool) {
 	switch {
 	case next == (fastTargets{}):
 		a.stopFastMotion()
-	case !tick && !metricMotionEnabled():
+	case !tick && !a.animateUI():
 		a.stopFastMotion()
 		a.fast.fastTargets = next
 	default:
@@ -89,7 +89,7 @@ func (a *desktop) animateFast(now time.Time, panel, tick bool) {
 	if !tick && old.fastTargets == next && old.running == a.fast.running {
 		return
 	}
-	if panel && a.motion == nil {
+	if panel && (a.motion == nil || a.motion.reset != nil) {
 		// 帧更新不刷新窗口布局、交互图表、额度或辅助功能名称。
 		dirty := func(id int, before, after bool) {
 			if !(before || after) || !a.shown(id) {
@@ -136,7 +136,7 @@ func (a *desktop) paintFastSummary(dc uintptr, dirty windows.Rect) bool {
 		return false
 	}
 	defer c.close()
-	c.box(fastSummaryBounds, 0, backdrop)
+	c.box(fastSummaryBounds, 0, white)
 	names, values := a.inspect.summary()
 	c.drawFastSummary(names[0], values[0])
 	c.finishGraphics()

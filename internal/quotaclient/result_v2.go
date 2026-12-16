@@ -52,12 +52,12 @@ func decodeQuotaV2(rawLimits, rawSpent json.RawMessage) (Result, error) {
 		} else if w.WindowMinutes != nil {
 			return Result{}, errQuotaData
 		}
-		_, cap, capOK := quotaUSD(w.LimitUSD)
+		limit, cap, capOK := quotaUSD(w.LimitUSD)
 		usd, left, leftOK := quotaUSD(w.RemainingUSD)
 		if !capOK || !leftOK || cap < 0 || left < 0 || left > cap {
 			return Result{}, errQuotaData
 		}
-		row.RemainingUSD = usd
+		row.LimitUSD, row.RemainingUSD = limit, usd
 		row.RemainingPercent = monetaryPercent(cap, left)
 		ordered[i] = row
 	}

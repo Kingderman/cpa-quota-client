@@ -77,11 +77,9 @@ func (a *desktop) closeDialog() closeChoice {
 	return closeCancel
 }
 
-func (a *desktop) initCloseDialog(h uintptr) bool {
-	a.tray.prompt = h
-	setText(h, "关闭"+title)
+func (a *desktop) positionDialog(h uintptr, width, height int) {
 	var frame windows.Rect
-	frame.Right, frame.Bottom = int32(a.px(closeWidth)), int32(a.px(closeHeight))
+	frame.Right, frame.Bottom = int32(a.px(width)), int32(a.px(height))
 	adjustWindowRect.Call(uintptr(unsafe.Pointer(&frame)), closeStyle, 0, 1)
 	w, ht := frame.Right-frame.Left, frame.Bottom-frame.Top
 	monitor, _, _ := monitorFromWindow.Call(a.hwnd, 2)
@@ -96,6 +94,12 @@ func (a *desktop) initCloseDialog(h uintptr) bool {
 	x := max(info.work.Left, min((anchor.Left+anchor.Right-w)/2, info.work.Right-w))
 	y := max(info.work.Top, min((anchor.Top+anchor.Bottom-ht)/2, info.work.Bottom-ht))
 	setWindowPos.Call(h, 0, uintptr(x), uintptr(y), uintptr(w), uintptr(ht), 0x14)
+}
+
+func (a *desktop) initCloseDialog(h uintptr) bool {
+	a.tray.prompt = h
+	setText(h, "关闭"+title)
+	a.positionDialog(h, closeWidth, closeHeight)
 	for _, btn := range closeButtons {
 		r := btn.bounds
 		x, y := a.px(r.x), a.px(r.y)
@@ -198,7 +202,7 @@ func closeProc(h uintptr, m uint32, w, l uintptr) uintptr {
 
 func (c *canvas) drawCloseBackground() {
 	c.box(rect{0, 0, closeWidth, closeHeight}, 0, backdrop)
-	c.text(rect{21, 7, 365, 42}, "关闭后如何处理？", -18, ink, left)
+	c.text(rect{22, 7, 365, 42}, "关闭额度助手", -18, ink, left)
 }
 
 func (c *canvas) drawCloseButton(index int, pressed, focused bool) {
@@ -208,6 +212,13 @@ func (c *canvas) drawCloseButton(index int, pressed, focused bool) {
 	} // 原生复选框使用独立绘制过程。
 	r := btn.bounds
 	c.box(r, 0, backdrop)
+	if btn.id == closeCancel {
+		c.button(r, backdrop, secondaryButton, buttonState{pressed: pressed}, btn.label, "")
+		if focused {
+			c.focusMark(r, blue)
+		}
+		return
+	}
 	line, bg := border, white
 	if focused {
 		line = blue
@@ -216,20 +227,13 @@ func (c *canvas) drawCloseButton(index int, pressed, focused bool) {
 		bg = selectedFill
 	}
 	c.frame(r, controlRadius, line, bg)
-	if btn.id == closeCancel {
-		c.text(r, btn.label, -14, body, center)
-		return
-	}
 	x, y := r.x+29, r.y+32
 	if btn.id == closeToTray {
-		c.dot(x, y, 17, pale)
-		c.shape(ink, 1.8, x, y-9, x, y+2)
-		c.shape(ink, 1.8, x-5, y-3, x, y+2, x+5, y-3)
-		c.shape(ink, 1.8, x-8, y+3, x-8, y+7, x+8, y+7, x+8, y+3)
+		c.dot(x, y, 17, selectedFill)
+		c.icon("tray", x, y, blueText)
 	} else {
 		c.dot(x, y, 17, pale)
-		c.arc(x, y, 8, -52, 284, 2, ink)
-		c.shape(ink, 2, x, y-9, x, y)
+		c.icon("power", x, y, ink)
 	}
 	c.text(rect{r.x + 58, r.y + 6, 284, 26}, btn.label, -15, ink, left)
 	c.text(rect{r.x + 58, r.y + 31, 310, 25}, btn.detail, 13, subtle, left)

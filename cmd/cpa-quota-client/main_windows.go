@@ -26,6 +26,8 @@ const (
 	metricTimer      = 3
 	priceTimer       = 4
 	fastTimer        = 5
+	uiTimer          = 6
+	balanceTimer     = 7
 	wmAppUpdate      = 0x8000 + 20
 	wmAppUpdateReady = 0x8000 + 21
 )
@@ -48,23 +50,30 @@ func (r reply) post(hwnd uintptr, answers chan<- reply, done <-chan struct{}) {
 
 // 除只用于投递的通道和一次只在一个后台任务中使用的 Reader，窗口状态均由消息线程独占。
 type desktop struct {
-	hwnd, instance     uintptr
-	dpi                int
-	fonts              map[fontKey]uintptr
-	handles            [idEnd]uintptr
-	hover              int
-	keyboard, loading  bool
-	page, returnPage   page
-	reading            panelReading
-	quotaAmounts       bool
-	saveQuotaAmounts   func(bool) error
-	catalog            catalog
-	catalogPrefs       catalogPreferences
-	catalogPrefsPath   string
-	catalogPrefsNotice string
-	showRMB            bool // 价目表的本次运行显示偏好，不改变原始报价。
-	provider           quotaclient.PriceProvider
-	hint               string
+	hwnd, instance            uintptr
+	dpi                       int
+	fonts                     map[fontKey]uintptr
+	handles                   [idEnd]uintptr
+	tips                      buttonTips
+	hover                     int
+	keyboard, loading         bool
+	page, returnPage          page
+	reading                   panelReading
+	quotaAmounts, overBalance bool
+	balanceEpoch              time.Time
+	balancePhase              float64
+	compact, narrow           bool
+	miniOffset                [2]int32
+	motionMode, motionDraft   int
+	transitions               map[int]transition
+	saveQuotaAmounts          func(bool) error
+	catalog                   catalog
+	catalogPrefs              catalogPreferences
+	catalogPrefsPath          string
+	catalogPrefsNotice        string
+	showRMB                   bool // 价目表的本次运行显示偏好，不改变原始报价。
+	provider                  quotaclient.PriceProvider
+	hint                      string
 
 	cfg                                     quotaclient.Settings
 	remembered, startupKnown, startupBefore bool
@@ -109,6 +118,7 @@ func newDesktop(dpi int) *desktop {
 		settingsIO: settingsIO{
 			readStartup: quotafollow.StartupEnabled, writeStartup: quotafollow.SetStartup,
 			saveConnection: quotaclient.SaveSettings, saveUpdateSource: quotaclient.SaveUpdateSource,
+			saveCompact: quotaclient.SaveCompact, saveMotion: quotaclient.SaveMotion,
 		},
 	}
 }
@@ -169,6 +179,7 @@ func main() {
 	}
 	defer stopGraphics.Call(token)
 	app = newDesktop(dpi)
+	app.compact, app.motionMode = quotaclient.LoadAppearance()
 	defer app.freeFonts()
 	if !app.create() {
 		popup("无法创建额度窗口。")
@@ -313,18 +324,24 @@ func windowProc(h uintptr, m uint32, w, l uintptr) uintptr {
 			}
 			a.stopMetricMotion()
 			a.stopPriceMotion()
+			a.stopUI()
 		}
 		a.animateFast(time.Now(), w != 0, false)
+		a.syncBalance(w != 0)
 	case 0x001a: // WM_SETTINGCHANGE
-		if (a.motion != nil || a.priceMotion != nil) && !metricMotionEnabled() {
+		if !a.animateUI() {
 			a.stopMetricMotion()
 			a.stopPriceMotion()
+			a.stopUI()
 		}
 		a.syncFastMotion(time.Now())
+		a.syncBalance(a.panelVisible())
 	case wmSize:
+		a.stopUI()
 		a.stopMetricMotion()
 		a.stopPriceMotion()
 		a.animateFast(time.Now(), w != 1 && a.panelVisible(), false)
+		a.syncBalance(w != 1 && a.panelVisible())
 		if w == 1 { // SIZE_MINIMIZED
 			if !a.floatVisible() {
 				a.pauseFastStatus()
@@ -345,6 +362,10 @@ func windowProc(h uintptr, m uint32, w, l uintptr) uintptr {
 		return 0
 	case wmTimer:
 		switch w {
+		case uiTimer:
+			a.tickUI(time.Now())
+		case balanceTimer:
+			a.tickBalance(time.Now())
 		case metricTimer:
 			a.tickMetricMotion(time.Now())
 		case priceTimer:
@@ -388,6 +409,8 @@ func windowProc(h uintptr, m uint32, w, l uintptr) uintptr {
 		}
 		return 0
 	case wmDestroy:
+		a.stopUI()
+		a.syncBalance(false)
 		a.clearFastStatus()
 		a.stopFastMotion()
 		a.cancelUpdate()
@@ -428,6 +451,9 @@ func (a *desktop) command(id, code int) {
 	if code != 0 {
 		return
 	}
+	if a.motion != nil && a.motion.entrance.w > 0 {
+		a.stopMetricMotion()
+	}
 	if a.motion != nil {
 		switch id {
 		case 1, idQuery, idBankedRedeem:
@@ -466,7 +492,7 @@ func (a *desktop) command(id, code int) {
 		case overview:
 			if a.inspect != nil {
 				a.closeMetric()
-			} else if a.selectedID != "" {
+			} else if !a.mini() && a.selectedID != "" {
 				a.backToSessions()
 			} else {
 				a.requestClose()
@@ -478,6 +504,15 @@ func (a *desktop) command(id, code int) {
 		return
 	}
 	switch id {
+	case idMode:
+		a.pinMiniTask()
+		a.toggleMode()
+	case idMore, idSessionPick:
+		a.overviewMenu(id)
+	case idMotionAuto, idMotionOn, idMotionOff:
+		a.slideSegment(id)
+		a.motionDraft = id - idMotionAuto
+		a.syncControls(idMotionAuto, idMotionOff+1)
 	case idHome, idPrices, idSettings:
 		if id == idPrices && a.page == prices && a.catalog.detail != 0 {
 			a.closePriceDetail()
@@ -499,6 +534,7 @@ func (a *desktop) command(id, code int) {
 	case idQuotaPercent, idQuotaAmount:
 		next := id == idQuotaAmount
 		if next != a.quotaAmounts {
+			a.slideSegment(id)
 			a.quotaAmounts = next
 			if a.saveQuotaAmounts != nil {
 				if err := a.saveQuotaAmounts(next); err != nil {
@@ -538,8 +574,10 @@ func (a *desktop) command(id, code int) {
 	case idMetricBack:
 		a.closeMetric()
 	case idContextTab, idSpeedTab, idCacheTab:
+		a.slideSegment(id)
 		a.openMetric(id)
 	case idRange20, idRange60:
+		a.slideSegment(id)
 		a.inspect.short = id == idRange20
 		a.inspect.resetCursor()
 		a.updateSessions()
@@ -548,6 +586,7 @@ func (a *desktop) command(id, code int) {
 		a.togglePoint()
 	case idRemember, idFollow, idStartup:
 		i := id - idRemember
+		a.moveThumb(id, id, float64(boolParam(a.checks[i])), float64(boolParam(!a.checks[i])))
 		a.checks[i] = !a.checks[i]
 		a.updateControl(id)
 	case idCloseAsk, idCloseTray, idCloseExit:
@@ -579,6 +618,11 @@ func (a *desktop) changePage(next page, hint string) {
 		return
 	}
 	a.stopMetricMotion()
+	if a.page != allPages && !a.mini() && !(next == overview && a.compact) {
+		a.slideSegment(idHome + int(next))
+	} else {
+		a.stopUI()
+	}
 	a.cancelRequests()
 	a.loading = true
 	prev := a.page
@@ -598,6 +642,7 @@ func (a *desktop) changePage(next page, hint string) {
 	a.hover = 0
 	if next == settings {
 		a.returnPage = prev
+		a.motionDraft = a.motionMode
 		a.closeDraft = a.tray.defaultClose
 		a.draftURL = a.cfg.ServerURL
 		setText(a.handles[idURL], a.cfg.ServerURL)
@@ -623,6 +668,8 @@ func (a *desktop) changePage(next page, hint string) {
 			}
 		} else if next == prices {
 			id = idSync
+		} else if a.mini() {
+			id = idMode
 		} else if a.fullList() {
 			id = idSessionRow
 		}
@@ -671,6 +718,13 @@ func (a *desktop) apply() {
 			a.note(err.Error())
 			return
 		}
+	}
+	if a.motionDraft != a.motionMode {
+		if err := a.settingsIO.saveMotion(a.motionDraft); err != nil {
+			a.note(err.Error())
+			return
+		}
+		a.motionMode = a.motionDraft
 	}
 	a.changePage(a.returnPage, "")
 	if follow != a.following {
@@ -728,6 +782,7 @@ func (a *desktop) fetch() {
 		return
 	}
 	if a.page == overview {
+		delete(a.transitions, idQuota)
 		a.cancelBankedResetRead()
 		a.banked.status, a.banked.message = quotaclient.BankedResetStatus{}, ""
 		a.banked.notice = ""
@@ -773,6 +828,10 @@ func (a *desktop) collect() {
 					a.reading.performance = *r.performance
 					if a.shown(idQuota) {
 						a.updateControl(idQuota)
+						// 最近请求独立于额度读数，在主窗中单独绘制。
+						if !a.mini() {
+							invalidate(a.hwnd)
+						}
 					}
 				}
 				continue
@@ -790,6 +849,7 @@ func (a *desktop) collect() {
 			} else {
 				a.reading = quotaResultReading(r.data, r.err)
 				if r.err == nil {
+					a.playBalance()
 					a.fetchPerformance()
 					a.fetchBankedReset()
 				}

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Kingderman/cpa-quota-client/internal/codexstats"
+	"github.com/Kingderman/cpa-quota-client/internal/money"
 	"github.com/Kingderman/cpa-quota-client/internal/quotaclient"
 )
 
@@ -34,12 +35,13 @@ const (
 type rect struct{ x, y, w, h int }
 
 type panelReading struct {
-	rows            []quotaclient.Row
-	amountRows      []quotaclient.Row
-	performance     performanceReading
-	status          string
-	updated         time.Time
-	monetaryPercent bool
+	rows                 []quotaclient.Row
+	amountRows           []quotaclient.Row
+	performance          performanceReading
+	status               string
+	updated              time.Time
+	monetaryPercent      bool
+	totalLimit, occupied string
 }
 
 func resultReading(rows []quotaclient.Row, err error) panelReading {
@@ -60,6 +62,18 @@ func quotaResultReading(result quotaclient.Result, err error) panelReading {
 	if reading.status == "" {
 		reading.amountRows = result.AmountRows()
 		reading.monetaryPercent = result.MonetaryPercent()
+		// 同一次查询的上限减余额包含在途预占，不能标成已结算花费或从百分比反推。
+		if reading.monetaryPercent && reading.totalOnly() && len(result.Limits) == 1 {
+			row := result.Limits[0]
+			limit, limitErr := money.ParseUSD(row.LimitUSD)
+			left, leftErr := money.ParseUSD(row.RemainingUSD)
+			if limitErr == nil && leftErr == nil && limit >= left && left >= 0 {
+				reading.totalLimit = "$" + row.LimitUSD
+				used := (limit - left).USDString()
+				whole, frac, _ := strings.Cut(used, ".")
+				reading.occupied = "$" + whole + "." + frac[:2] + strings.TrimRight(frac[2:], "0")
+			}
+		}
 	}
 	return reading
 }
@@ -84,6 +98,14 @@ func (p panelReading) displayed(amounts bool) ([]quotaclient.Row, string) {
 
 func (p panelReading) metered() bool {
 	return len(p.rows) == 1 && p.rows[0].Label == "累计花费"
+}
+
+func (p panelReading) tiered() bool {
+	return len(p.rows) > 0 && !p.metered() && !p.totalOnly()
+}
+
+func (p panelReading) totalOnly() bool {
+	return len(p.rows) == 1 && p.rows[0].Label == "总额度剩余"
 }
 
 // 有 1 档时显示主读数，2～3 档时用整行进度条，4～6 档时排成两列。

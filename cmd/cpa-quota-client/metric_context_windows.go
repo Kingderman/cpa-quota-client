@@ -77,8 +77,8 @@ func (c *canvas) drawContextFoot() {
 func (c *canvas) drawBreakdown() {
 	v := c.inspect
 	s := v.task
-	c.box(controls[idBreakdown].bounds, 0, backdrop)
-	c.card(rect{26, 133, 252, 389})
+	c.box(controls[idBreakdown].bounds, 0, white)
+	c.box(rect{286, 153, 1, 346}, 0, pale)
 	c.icon("layers", 55, 165, ink)
 	c.text(rect{74, 145, 180, 40}, "上下文窗口", -17, ink, left)
 	c.arc(152, 260, 67, 0, 360, 7, pale)
@@ -102,10 +102,8 @@ func (c *canvas) drawBreakdown() {
 	}
 	c.text(rect{47, 476, 210, 25}, stamp, 13, subtle, left)
 
-	c.card(rect{294, 133, 524, 389})
 	c.text(rect{315, 146, 170, 37}, "已用上下文构成", -17, ink, left)
-	c.box(rect{459, 152, 80, 25}, 7, pale)
-	c.text(rect{459, 152, 80, 25}, "本机估算", -13, body, center)
+	c.badge(rect{459, 152, 80, 25}, "本机估算", selectedFill, blueText)
 	c.text(rect{544, 149, 251, 31}, "各项占已用 Token 的比例", 13, subtle, right)
 	c.box(rect{315, 192, 480, 1}, 0, pale)
 	c.text(rect{316, 196, 169, 30}, "来源", 13, subtle, left)
@@ -116,10 +114,9 @@ func (c *canvas) drawBreakdown() {
 		num, pct, p := v.categoryValues(i)
 		c.text(rect{316, y - 16, 74, 32}, r.title, 14, ink, left)
 		if r.reported {
-			c.box(rect{385, y - 11, 48, 22}, 6, pale)
-			c.text(rect{385, y - 11, 48, 22}, "上报", 12, body, center)
+			c.badge(rect{385, y - 11, 48, 22}, "上报", pale, body)
 		}
-		c.bar(rect{444, y - 3, 127, 6}, p, ink)
+		c.bar(rect{444, y - 2, 127, 5}, p, blue)
 		c.number(rect{574, y - 16, 124, 32}, num, -15, body, right)
 		c.number(rect{703, y - 16, 92, 32}, pct, -15, ink, right)
 	}

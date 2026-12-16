@@ -68,8 +68,7 @@ func (c *canvas) drawDiscountBadge(cell rect, p quotaclient.Price) {
 	if label == "未提供" && c.catalog.detail != 0 {
 		label = "折扣未提供"
 	}
-	w := max(80, c.widthOf(label, -14, false)+24)
+	w := max(80, c.widthOf(label, -captionSize, false)+24)
 	b := rect{cell.x + (cell.w-w)/2, cell.y + (cell.h-28)/2, w, 28}
-	c.box(b, 9, bg)
-	c.text(b, label, -14, fg, center)
+	c.badge(b, label, bg, fg)
 }

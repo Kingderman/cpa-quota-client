@@ -27,6 +27,8 @@ const (
 	idPrices
 	idSettings
 	idFloat
+	idMode
+	idMore
 	idSync
 	idOrderNewest
 	idOrderPriceAsc
@@ -44,6 +46,9 @@ const (
 	idRemember
 	idFollow
 	idStartup
+	idMotionAuto
+	idMotionOn
+	idMotionOff
 	idCloseAsk
 	idCloseTray
 	idCloseExit
@@ -56,8 +61,8 @@ const (
 	idQuery
 	idQuotaPercent
 	idQuotaAmount
-	idBankedStatus
 	idBankedRedeem
+	idSessionPick
 	idStats
 	idSpeed
 	idCache
@@ -78,61 +83,68 @@ const (
 	idPriceStar = idQuota + 1
 	idPriceRow  = idPriceStar + priceRows
 	idEnd       = idPriceRow + priceRows
+	// 票面读数与操作共用一个原生按钮和一个可访问名称。
+	idBankedStatus = idBankedRedeem
 )
 
 var controls = func() [idEnd]control {
 	c := [idEnd]control{
-		idHome:           {allPages, action, "概览", rect{524, 16, 88, 36}},
-		idPrices:         {allPages, action, "价目表", rect{617, 16, 106, 36}},
-		idSettings:       {allPages, action, "设置", rect{728, 16, 90, 36}},
-		idFloat:          {allPages, action, "打开悬浮窗", rect{394, 16, 118, 36}},
-		idQuery:          {overview, action, "查询额度", rect{666, 304, 128, 38}},
-		idQuotaPercent:   {overview, action, "百分比", rect{482, 304, 85, 38}},
-		idQuotaAmount:    {overview, action, "金额", rect{567, 304, 85, 38}},
-		idBankedStatus:   {overview, readout, "Banked Reset", rect{192, 304, 183, 38}},
-		idBankedRedeem:   {overview, action, "重置额度", rect{380, 304, 89, 38}},
-		idSync:           {prices, action, "同步价格", rect{688, 96, 130, 38}},
-		idOrderNewest:    {prices, action, "最新优先", rect{238, 96, 86, 38}},
-		idOrderPriceAsc:  {prices, action, "输入价升序", rect{324, 96, 86, 38}},
-		idOrderPriceDesc: {prices, action, "输入价降序", rect{410, 96, 86, 38}},
+		idHome:           {allPages, action, "概览", rect{290, 16, 88, controlHeight}},
+		idPrices:         {allPages, action, "价目表", rect{378, 16, 88, controlHeight}},
+		idSettings:       {allPages, action, "设置", rect{466, 16, 88, controlHeight}},
+		idFloat:          {allPages, action, "打开悬浮窗", rect{782, 16, 36, controlHeight}},
+		idMode:           {overview, action, "切换到小窗", rect{738, 16, 36, controlHeight}},
+		idMore:           {overview, action, "更多操作", rect{298, 8, 36, controlHeight}},
+		idSessionPick:    {overview, action, "切换会话", rect{19, 454, 245, 64}},
+		idMotionAuto:     {settings, action, "跟随系统", rect{460, 280, 111, controlHeight}},
+		idMotionOn:       {settings, action, "流畅", rect{571, 280, 111, controlHeight}},
+		idMotionOff:      {settings, action, "关闭", rect{682, 280, 111, controlHeight}},
+		idQuery:          {overview, action, "查询额度", rect{690, 84, 122, controlHeight}},
+		idQuotaPercent:   {overview, action, "百分比", rect{179, 84, 85, controlHeight}},
+		idQuotaAmount:    {overview, action, "金额", rect{264, 84, 85, controlHeight}},
+		idBankedRedeem:   {overview, action, bankedTitle, rect{622, 238, 190, controlHeight}},
+		idSync:           {prices, action, "同步价格", rect{688, 97, 130, controlHeight}},
+		idOrderNewest:    {prices, action, "最新优先", rect{226, 97, 90, controlHeight}},
+		idOrderPriceAsc:  {prices, action, "输入价升序", rect{316, 97, 90, controlHeight}},
+		idOrderPriceDesc: {prices, action, "输入价降序", rect{406, 97, 90, controlHeight}},
 		idFilter:         {prices, edit, "", rect{545, 104, 116, 22}},
 		idPriceCurrency:  {prices, action, "切换人民币", rect{326, 96, 111, 38}},
 		idPrev:           {prices, action, "上一页", rect{620, 486, 80, 32}},
 		idNext:           {prices, action, "下一页", rect{713, 486, 80, 32}},
-		idPriceBack:      {prices, action, "返回价目表", rect{26, 86, 107, 36}},
+		idPriceBack:      {prices, action, "返回价目表", rect{26, 86, 118, controlHeight}},
 		idTierPrev:       {prices, action, "上一档", rect{626, 86, 91, 36}},
 		idTierNext:       {prices, action, "下一档", rect{727, 86, 91, 36}},
 		idPriceInfo:      {prices, readout, "价格详情", rect{26, 136, 792, 410}},
-		idURL:            {settings, edit, "", rect{66, 213, 320, 22}},
-		idKey:            {settings, edit, "", rect{66, 327, 320, 22}},
-		idRemember:       {settings, action, "记住插件 Key", rect{448, 156, 346, 56}},
-		idFollow:         {settings, action, "跟随 ChatGPT", rect{448, 212, 346, 56}},
-		idStartup:        {settings, action, "登录时自动启动", rect{448, 268, 346, 56}},
-		idCloseAsk:       {settings, action, "每次询问", rect{460, 359, 98, 36}},
-		idCloseTray:      {settings, action, "最小化到托盘", rect{564, 359, 125, 36}},
-		idCloseExit:      {settings, action, "完全退出", rect{695, 359, 98, 36}},
-		idBack:           {settings, action, "取消", rect{572, 445, 96, 39}},
-		idSave:           {settings, action, "保存设置", rect{678, 445, 116, 39}},
+		idURL:            {settings, edit, "", rect{63, 174, 323, 22}},
+		idKey:            {settings, edit, "", rect{63, 263, 323, 22}},
+		idRemember:       {settings, action, "记住插件 Key", rect{37, 336, 364, 56}},
+		idFollow:         {settings, action, "跟随 ChatGPT", rect{448, 134, 346, 54}},
+		idStartup:        {settings, action, "登录时自动启动", rect{448, 188, 346, 54}},
+		idCloseAsk:       {settings, action, "每次询问", rect{460, 359, 111, controlHeight}},
+		idCloseTray:      {settings, action, "最小化到托盘", rect{571, 359, 111, controlHeight}},
+		idCloseExit:      {settings, action, "完全退出", rect{682, 359, 111, controlHeight}},
+		idBack:           {settings, action, "取消", rect{572, 446, 96, controlHeight}},
+		idSave:           {settings, action, "保存设置", rect{678, 446, 116, controlHeight}},
 		idUpdateStatus:   {settings, readout, "版本与更新状态", rect{26, 521, 388, 40}},
-		idUpdateGitHub:   {settings, action, updateSources[0].Label(), rect{480, 523, 80, 36}},
-		idUpdateGitee:    {settings, action, updateSources[1].Label(), rect{560, 523, 122, 36}},
-		idCheckUpdate:    {settings, action, "检查更新", rect{700, 523, 118, 36}},
-		idStats:          {overview, action, "上下文占用", rect{26, 124, 254, 150}},
-		idSpeed:          {overview, action, "输出速度", rect{295, 124, 254, 150}},
-		idCache:          {overview, action, "缓存命中率", rect{564, 124, 254, 150}},
-		idMetricBack:     {overview, action, "返回", rect{26, 85, 79, 34}},
-		idContextTab:     {overview, action, "上下文占用", rect{479, 83, 111, 36}},
-		idSpeedTab:       {overview, action, "输出速度", rect{593, 83, 111, 36}},
-		idCacheTab:       {overview, action, "缓存命中率", rect{707, 83, 111, 36}},
-		idRange20:        {overview, action, "近 20 次", rect{627, 247, 82, 30}},
-		idRange60:        {overview, action, "近 60 次", rect{713, 247, 82, 30}},
+		idUpdateGitHub:   {settings, action, updateSources[0].Label(), rect{468, 523, 107, controlHeight}},
+		idUpdateGitee:    {settings, action, updateSources[1].Label(), rect{575, 523, 107, controlHeight}},
+		idCheckUpdate:    {settings, action, "检查更新", rect{700, 523, 118, controlHeight}},
+		idStats:          {overview, action, "上下文占用", rect{722, 404, 100, controlHeight}},
+		idSpeed:          {overview, action, "输出速度", rect{279, 454, 314, 64}},
+		idCache:          {overview, action, "缓存命中率", rect{602, 454, 222, 64}},
+		idMetricBack:     {overview, action, "返回", rect{26, 83, 79, controlHeight}},
+		idContextTab:     {overview, action, "上下文占用", rect{479, 83, 113, controlHeight}},
+		idSpeedTab:       {overview, action, "输出速度", rect{592, 83, 113, controlHeight}},
+		idCacheTab:       {overview, action, "缓存命中率", rect{705, 83, 113, controlHeight}},
+		idRange20:        {overview, action, "近 20 次", rect{627, 240, 84, controlHeight}},
+		idRange60:        {overview, action, "近 60 次", rect{711, 240, 84, controlHeight}},
 		idTrend:          {overview, action, "历史折线图", rect{38, 282, 768, 230}},
 		idBreakdown:      {overview, readout, "上下文构成", rect{26, 133, 792, 394}},
 		idSessionPrev:    {overview, action, "上一页会话", rect{668, 75, 31, 29}},
 		idSessionNext:    {overview, action, "下一页会话", rect{787, 75, 31, 29}},
-		idSessionBack:    {overview, action, "全部会话", rect{26, 81, 109, 32}},
+		idSessionBack:    {overview, action, "全部会话", rect{626, 404, 88, controlHeight}},
 		idSessionExpand:  {overview, action, "展开", rect{574, 75, 80, 29}},
-		idQuota:          {overview, readout, "可用额度", rect{38, 356, 768, 158}},
+		idQuota:          {overview, readout, "可用额度", rect{26, 356, 792, 154}},
 	}
 	for i := 0; i < expandedRows; i++ {
 		c[idSessionRow+i] = control{overview, action, "", rect{33, 143 + 31*i, 778, 31}}
@@ -147,6 +159,16 @@ var controls = func() [idEnd]control {
 
 func (a *desktop) shown(id int) bool {
 	spec := controls[id]
+	if a.mini() {
+		switch id {
+		case idSpeed, idCache, idSessionPick, idMore, idMode, idFloat, idQuery, idQuota:
+			return true
+		}
+		return false
+	}
+	if id == idMore {
+		return false
+	}
 	if spec.page != allPages && spec.page != a.page {
 		return false
 	}
@@ -172,9 +194,11 @@ func (a *desktop) shown(id int) bool {
 	switch {
 	case id >= idMetricBack && id <= idBreakdown:
 		return false
-	case id == idQuota || id == idQuery || id == idQuotaPercent || id == idQuotaAmount:
+	case id == idQuotaPercent || id == idQuotaAmount:
+		return !a.fullList() && a.configured() && a.reading.tiered()
+	case id == idQuota || id == idQuery:
 		return !a.fullList()
-	case id == idBankedStatus || id == idBankedRedeem:
+	case id == idBankedRedeem:
 		return a.configured() && !a.fullList()
 	case id == idSessionExpand:
 		return a.listing() && len(a.sessions) > sessionRows
@@ -203,6 +227,8 @@ func (a *desktop) shown(id int) bool {
 
 func (a *desktop) enabled(id int) bool {
 	switch id {
+	case idSessionPick:
+		return len(a.sessions) > 0 || a.recent != nil
 	case idTrend:
 		return a.inspect != nil && a.inspect.count() != 0
 	case idSessionPrev:
@@ -232,7 +258,32 @@ func (a *desktop) enabled(id int) bool {
 }
 
 func (a *desktop) label(id int) string {
+	if g := a.segments(id); g.first != 0 {
+		state := "未选中"
+		if id == g.selected {
+			state = "已选中"
+		}
+		return g.name + "，" + controls[id].label + "，" + state
+	}
 	switch {
+	case id == idMode && a.mini():
+		return "展开详情"
+	case id == idSessionPick:
+		if !a.mini() && a.listing() {
+			return fmt.Sprintf("全部会话，%d 个运行中，切换会话", len(a.sessions))
+		}
+		if s, ok := a.currentTask(); ok {
+			action := "切换会话"
+			if len(a.sessions) <= 1 {
+				action = "会话菜单"
+			}
+			return sessionIdentity(s, len(a.sessions) == 0) + action
+		}
+		return "等待 Codex 会话"
+	case id == idQuery && !a.configured():
+		return "连接服务"
+	case id == idQuery && !a.mini() && a.request.cancel == nil && !a.reading.updated.IsZero():
+		return "刷新额度"
 	case id == idFloat && a.floatVisible():
 		return "关闭悬浮窗"
 	case id == idSessionExpand && a.fullList():
@@ -240,34 +291,14 @@ func (a *desktop) label(id int) string {
 	case id == idUpdateStatus:
 		version, status := a.updateCaption()
 		return version + "，" + status
-	case id == idUpdateGitHub || id == idUpdateGitee:
-		state := "未选中"
-		if a.updateSource == updateSources[id-idUpdateGitHub] {
-			state = "已选中"
-		}
-		return "更新源，" + controls[id].label + "，" + state
 	case id == idCheckUpdate && a.updateBusy():
 		return "请稍候…"
-	case id == idQuotaPercent || id == idQuotaAmount:
-		state := "未选中"
-		if (id == idQuotaAmount) == a.quotaAmounts {
-			state = "已选中"
-		}
-		return "额度显示，" + controls[id].label + "，" + state
 	case id == idQuery && a.request.cancel != nil:
 		return "查询中…"
-	case id == idBankedStatus:
+	case id == idBankedRedeem:
 		return a.bankedCaption()
-	case id == idBankedRedeem && a.banked.phase == bankedRedeem:
-		return "重置中…"
 	case id == idSync && a.request.cancel != nil:
 		return "同步中…"
-	case id >= idCloseAsk && id <= idCloseExit:
-		state := "未选中"
-		if a.closeDraft == closeOptions[id-idCloseAsk] {
-			state = "已选中"
-		}
-		return "默认退出方式，" + controls[id].label + "，" + state
 	case id >= idRemember && id <= idStartup:
 		state := "关闭"
 		if a.checks[id-idRemember] {
@@ -276,12 +307,6 @@ func (a *desktop) label(id int) string {
 		return controls[id].label + "，" + state
 	case id == idPriceCurrency && a.showRMB:
 		return "显示原币种"
-	case isCatalogOrder(id):
-		state := "未选中"
-		if a.orderSelected(id) {
-			state = "已选中"
-		}
-		return "模型排序，" + controls[id].label + "，" + state
 	case isPriceStar(id):
 		if p, ok := a.catalog.at(id - idPriceStar); ok {
 			if a.catalogPrefs.isFavorite(p.Model) {
@@ -300,6 +325,9 @@ func (a *desktop) label(id int) string {
 			return a.catalog.priceSummary(p, a.showRMB)
 		}
 		return ""
+	case id == idQuota && a.mini():
+		title, value, extra := a.balanceText()
+		return strings.TrimSpace(title + " " + value + " " + extra)
 	case id == idQuota:
 		if a.request.cancel != nil {
 			return "正在查询额度"
@@ -309,6 +337,14 @@ func (a *desktop) label(id int) string {
 		}
 		rows, status := a.reading.displayed(a.quotaAmounts)
 		performance := a.reading.performance.description()
+		if a.reading.totalOnly() {
+			label, value, extra := a.balanceText()
+			balance := strings.TrimSpace(label+" "+value+" "+extra) + "。"
+			if a.reading.totalLimit != "" {
+				balance += "总额度 " + a.reading.totalLimit + "，已占用 " + a.reading.occupied + "。"
+			}
+			return balance + performance
+		}
 		if status != "" {
 			if performance != "" {
 				return strings.TrimSuffix(status, "。") + "。" + performance
@@ -324,8 +360,11 @@ func (a *desktop) label(id int) string {
 		}
 		return b.String() + performance
 	case id >= idStats && id <= idCache:
-		if item, ok := a.detail(); ok {
+		if item, ok := a.currentTask(); ok {
 			m := metrics(item.Snapshot)[id-idStats]
+			if id == idStats {
+				return "会话详情，" + sessionIdentity(item, len(a.sessions) == 0) + m.title + " " + m.display()
+			}
 			if id == idSpeed && a.fast.card {
 				m.title += "，已发送 Fast 请求，"
 			}
@@ -349,7 +388,9 @@ func (a *desktop) label(id int) string {
 func (a *desktop) updateControl(id int) {
 	h := a.handles[id]
 	if controls[id].kind != edit {
-		setText(h, a.label(id))
+		label := a.label(id)
+		setText(h, label)
+		a.updateTip(id, label)
 		invalidate(h)
 	}
 	setEnabled(h, a.enabled(id))
@@ -360,7 +401,9 @@ func (a *desktop) refresh() {
 }
 
 func (a *desktop) syncControls(start, end int) {
+	resized := a.resizeForView()
 	a.syncFastMotion(time.Now())
+	a.syncBalance(a.panelVisible())
 	wasLoading := a.loading
 	a.loading = true
 	defer func() { a.loading = wasLoading }()
@@ -372,12 +415,12 @@ func (a *desktop) syncControls(start, end int) {
 			// 隐藏控件仍能通过原生辅助功能读取名称。切页、末页、筛选和
 			// 空表不应留有不可见的旧读数。编辑框的草稿由页面切换单独管理。
 			if controls[id].kind == readout || id >= idPriceStar || isSessionRow(id) ||
-				(id >= idStats && id <= idCache) || id == idTrend {
+				(id >= idStats && id <= idCache) || id == idTrend || id == idSessionPick || id == idBankedStatus {
 				setText(a.handles[id], "")
 			}
 			continue
 		}
-		if isSessionRow(id) || isPriceStar(id) || id == idPriceCurrency {
+		if _, variable := miniBounds[id]; resized || variable || id >= idSessionPrev && id < idQuota || isPriceStar(id) || id == idPriceCurrency {
 			r := a.controlBounds(id)
 			x, y := a.px(r.x), a.px(r.y)
 			setWindowPos.Call(a.handles[id], 0, uintptr(x), uintptr(y), uintptr(a.px(r.x+r.w)-x), uintptr(a.px(r.y+r.h)-y), 0x14)
@@ -389,7 +432,9 @@ func (a *desktop) syncControls(start, end int) {
 	// 避免用户下一次按 Enter 时意外触发远程查询。
 	if focused >= start && focused < end && (!a.shown(focused) || !a.enabled(focused)) {
 		target := idHome
-		if a.shown(idSessionRow) {
+		if a.mini() {
+			target = idMode
+		} else if a.shown(idSessionRow) {
 			target = idSessionRow
 		} else if a.shown(idSessionBack) {
 			target = idSessionBack
@@ -397,6 +442,9 @@ func (a *desktop) syncControls(start, end int) {
 			target = idPrices
 		}
 		a.focus(target)
+	}
+	if resized {
+		a.revealOverview()
 	}
 	invalidate(a.hwnd)
 }
@@ -429,9 +477,17 @@ func (a *desktop) isButton(h uintptr) bool {
 // Owner-draw 按钮保留原生 Tab、空格、鼠标捕获及辅助功能名称；Enter 仅触发聚焦按钮。
 // 在价格搜索框中按 Enter 不联网。
 func (a *desktop) intercept(m winMsg) bool {
+	if a.motion != nil && a.motion.entrance.w > 0 && (m.Message == wmLButtonDown || m.Message == wmKeyDown) {
+		dismiss := a.motion.reset != nil && m.Message == wmKeyDown && m.WParam == 27
+		a.stopMetricMotion()
+		if dismiss {
+			return true // Esc 只跳过动效，其他按钮仍然可操作。
+		}
+	}
 	switch m.Message {
 	case wmMouseMove:
-		if a.motion != nil && a.fromHandle(m.Window) >= idQuery {
+		a.balancePointer(m.Window, m.LParam)
+		if a.motion != nil && a.motion.reset == nil && a.fromHandle(m.Window) >= idQuery {
 			return false
 		}
 		if !a.isButton(m.Window) {
@@ -443,6 +499,9 @@ func (a *desktop) intercept(m winMsg) bool {
 		}
 		if a.hover != id {
 			invalidate(a.handles[a.hover])
+			if a.mini() && (id == idQuery || a.hover == idQuery) {
+				invalidate(a.handles[idQuota])
+			}
 			a.hover = id
 			invalidate(m.Window)
 			tr := mouseTrack{Window: m.Window, Flags: 2}
@@ -450,11 +509,17 @@ func (a *desktop) intercept(m winMsg) bool {
 			trackMouseEvent.Call(uintptr(unsafe.Pointer(&tr)))
 		}
 	case wmMouseLeave:
+		if m.Window == a.hwnd || m.Window == a.handles[idQuota] {
+			a.overBalance = false
+		}
 		if m.Window == a.handles[idTrend] && a.shown(idTrend) && !a.inspect.locked {
 			a.inspect.cursor = -1
 			a.updateControl(idTrend)
 		}
 		if m.Window == a.handles[a.hover] {
+			if a.mini() && a.hover == idQuery {
+				invalidate(a.handles[idQuota])
+			}
 			a.hover = 0
 			invalidate(m.Window)
 		}
@@ -476,11 +541,9 @@ func (a *desktop) intercept(m winMsg) bool {
 		if a.motion != nil && m.WParam != 27 && m.WParam != 13 && m.WParam != 32 {
 			a.stopMetricMotion()
 		}
-		if a.page == settings {
-			id := a.fromHandle(m.Window)
-			if a.stepCloseChoice(id, m.WParam) || a.stepUpdateSource(id, m.WParam) {
-				return true
-			}
+		id := a.fromHandle(m.Window)
+		if a.stepSegment(id, m.WParam) {
+			return true
 		}
 		if a.shown(idTrend) && a.moveCursor(m.WParam) {
 			return true
@@ -506,6 +569,11 @@ func (a *desktop) intercept(m winMsg) bool {
 				return a.pageBy(-1)
 			}
 			return a.pageBy(1)
+		case 'M':
+			if ctrl, _, _ := getKeyState.Call(17); ctrl&0x8000 != 0 && a.shown(idMode) && m.LParam&(1<<30) == 0 {
+				a.command(idMode, 0)
+				return true
+			}
 		case 'F':
 			if ctrl, _, _ := getKeyState.Call(17); a.page == prices && ctrl&0x8000 != 0 && a.shown(idFilter) {
 				a.focus(idFilter)
