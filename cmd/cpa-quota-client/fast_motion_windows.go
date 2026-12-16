@@ -89,7 +89,7 @@ func (a *desktop) animateFast(now time.Time, panel, tick bool) {
 	if !tick && old.fastTargets == next && old.running == a.fast.running {
 		return
 	}
-	if panel && a.motion == nil {
+	if panel && (a.motion == nil || a.motion.reset != nil) {
 		// 帧更新不刷新窗口布局、交互图表、额度或辅助功能名称。
 		dirty := func(id int, before, after bool) {
 			if !(before || after) || !a.shown(id) {

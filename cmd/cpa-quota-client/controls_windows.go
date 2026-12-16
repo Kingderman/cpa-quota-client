@@ -478,16 +478,16 @@ func (a *desktop) isButton(h uintptr) bool {
 // 在价格搜索框中按 Enter 不联网。
 func (a *desktop) intercept(m winMsg) bool {
 	if a.motion != nil && a.motion.entrance.w > 0 && (m.Message == wmLButtonDown || m.Message == wmKeyDown) {
-		dismiss := a.motion.reset != nil
+		dismiss := a.motion.reset != nil && m.Message == wmKeyDown && m.WParam == 27
 		a.stopMetricMotion()
 		if dismiss {
-			return true // 首次点击或按键只跳过庆祝，不透传给被覆盖的按钮。
+			return true // Esc 只跳过动效，其他按钮仍然可操作。
 		}
 	}
 	switch m.Message {
 	case wmMouseMove:
 		a.balancePointer(m.Window, m.LParam)
-		if a.motion != nil && a.fromHandle(m.Window) >= idQuery {
+		if a.motion != nil && a.motion.reset == nil && a.fromHandle(m.Window) >= idQuery {
 			return false
 		}
 		if !a.isButton(m.Window) {

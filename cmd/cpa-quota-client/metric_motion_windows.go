@@ -128,6 +128,10 @@ func (a *desktop) tickMetricMotion(now time.Time) {
 		a.stopMetricMotion()
 		return
 	}
+	if m.reset != nil {
+		invalidate(a.handles[idQuota])
+		return
+	}
 	a.redrawMetricBody(true)
 }
 
@@ -136,6 +140,15 @@ func (a *desktop) stopMetricMotion() {
 		a.motion = nil
 		killTimer.Call(a.hwnd, metricTimer)
 		m.close()
+		if m.reset != nil {
+			// 回弹的末帧和常驻星空的首帧共用零相位。
+			if !a.balanceEpoch.IsZero() {
+				a.balanceEpoch = time.Now()
+				a.balancePhase = 0
+			}
+			invalidate(a.handles[idQuota])
+			return
+		}
 		a.redrawMetricBody(false)
 	}
 }
@@ -155,6 +168,9 @@ func (a *desktop) redrawMetricBody(now bool) {
 }
 
 func (m *metricMotion) paint(dc uintptr, r rect) bool {
+	if m.reset != nil {
+		return false
+	} // 只有余额条在绘制自己的时候读取局部帧。
 	c := m.frame
 	x, y := c.x(r.x), c.y(r.y)
 	w, h := min(c.width, c.x(r.x+r.w))-x, min(c.height, c.y(r.y+r.h))-y
@@ -240,7 +256,7 @@ func (m *metricMotion) render(p float64) bool {
 	c := m.frame
 	defer c.finishGraphics()
 	if m.reset != nil {
-		return m.reset.render(c, m.detail, m.home, p)
+		return m.reset.render(c, m.detail, m.entrance, p)
 	}
 	if m.entrance.w > 0 {
 		c.box(m.entrance, 0, white)

@@ -119,6 +119,7 @@ func TestAccountOverview(t *testing.T) {
 			if m == nil || !m.reset.sweep || m.reset.from != 8.4 || m.reset.to != 73.6 {
 				t.Fatal("应以本次返回的余额为终点")
 			}
+			checkResetBounds(t, a, m)
 			end := previewImage(m.detail)
 			for _, p := range []float64{0, .1, .32, .6, .89, 1} {
 				if !m.render(p) || bytes.Equal(previewImage(m.frame).Pix, end.Pix) != (p == 1) {
@@ -144,6 +145,96 @@ func TestAccountOverview(t *testing.T) {
 	}
 }
 
+// 使用与 WM_DRAWITEM 相同的合成路径，逐行核对条带以外的金额和背景。
+func checkResetBounds(t *testing.T, a *desktop, m *metricMotion) {
+	t.Helper()
+	quota := a.controlBounds(idQuota)
+	track := balanceTrack(quota)
+	if m.home != nil || m.entrance.x != track.x || m.entrance.w != track.w || m.entrance.h > 38 || m.entrance.y < quota.y+70 || m.entrance.y+m.entrance.h > quota.y+quota.h {
+		t.Fatalf("重置动画应仅占额度条区域，实际 %v", m.entrance)
+	}
+	c := a.newCanvas(quota)
+	if c == nil {
+		t.Fatal("无法绘制额度区")
+	}
+	defer c.close()
+	c.drawControl(idQuota, false, false)
+	target := previewImage(c)
+	band := c.pixelBounds(m.entrance)
+	a.motion = m
+	defer func() { a.motion = nil }()
+	for _, p := range []float64{0, .1, .38, .63, .89, 1} {
+		if !m.render(p) {
+			t.Fatal("无法绘制回升动画")
+		}
+		c.drawControl(idQuota, false, false)
+		img := previewImage(c)
+		if bytes.Equal(target.Pix, img.Pix) != (p == 1) {
+			t.Fatalf("额度条合成错误，进度 %v", p)
+		}
+		for y := 0; y < c.height; y++ {
+			i := y * img.Stride
+			row, ref := img.Pix[i:i+img.Stride], target.Pix[i:i+img.Stride]
+			if y < band.y || y >= band.y+band.h {
+				if !bytes.Equal(row, ref) {
+					t.Fatalf("条带外第 %d 行发生变化", y)
+				}
+			} else if !bytes.Equal(row[:band.x*4], ref[:band.x*4]) || !bytes.Equal(row[(band.x+band.w)*4:], ref[(band.x+band.w)*4:]) {
+				t.Fatalf("第 %d 行左右边界发生变化", y)
+			}
+		}
+	}
+}
+
+// 常驻光带只在有余额的区域内移动，循环结束后不留亮边或残影。
+func TestAccountStarlight(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	token, ok := startGraphics()
+	if !ok {
+		t.Fatal("无法初始化图形组件")
+	}
+	defer stopGraphics.Call(token)
+	for _, dpi := range []int{96, 120, 144, 168, 192} {
+		a := metricPreviewDesktop(dpi)
+		bar := balanceTrack(a.controlBounds(idQuota))
+		c := a.newCanvas(bar)
+		if c == nil {
+			t.Fatal("无法分配轨道")
+		}
+		draw := func(s trackState) *image.RGBA {
+			c.box(bar, 0, white)
+			c.drawBalanceTrack(bar, s)
+			return previewImage(c)
+		}
+		empty := draw(trackState{})
+		tiny := draw(trackState{tiny: true})
+		if bytes.Equal(empty.Pix, tiny.Pix) {
+			t.Fatal("不能将不足 0.1% 的余额画成空轨道")
+		}
+		for _, pct := range []float64{0, 8.4, 21, 46, 73.6, 100} {
+			start := draw(trackState{pct: pct})
+			end := draw(trackState{pct: pct, phase: 1})
+			if !bytes.Equal(start.Pix, end.Pix) {
+				t.Fatalf("星光循环首尾不一致 %d DPI，%v%%", dpi, pct)
+			}
+			mid := draw(trackState{pct: pct, phase: .18, light: .52, power: .42})
+			if bytes.Equal(start.Pix, mid.Pix) != (pct == 0) {
+				t.Fatalf("星光状态错误 %v%%", pct)
+			}
+			x := int(float64(c.width)*pct/100 + .5)
+			for y := 0; y < c.height; y++ {
+				i, j := y*start.Stride+x*4, (y+1)*start.Stride
+				if !bytes.Equal(start.Pix[i:j], mid.Pix[i:j]) {
+					t.Fatalf("星光超出余额 %d DPI，%v%%", dpi, pct)
+				}
+			}
+		}
+		c.close()
+		a.freeFonts()
+	}
+}
+
 func (a *desktop) accountFrames(t *testing.T, dir string) {
 	setAccount(a, 3680)
 	a.openMetric(idSpeedTab)
@@ -163,15 +254,15 @@ func (a *desktop) accountFrames(t *testing.T, dir string) {
 	for k, cents := range []int{5000, 3680, 2300, 1050, 420, 0} {
 		setAccount(a, cents)
 		c := a.newCanvas(a.controlBounds(idQuota))
-		for i := range 72 {
+		for i := range 180 {
 			a.balancePhase = float64(i) / 180
-			if i < 51 {
-				a.transitions = map[int]transition{idQuota: {value: float64(i) / 51, to: 1, last: idQuota}}
+			if i >= 120 && i < 156 {
+				a.transitions = map[int]transition{idQuota: {value: float64(i-120) / 36, to: 1, last: idQuota}}
 			} else {
 				a.transitions = nil
 			}
 			c.drawControl(idQuota, false, false)
-			a.savePreview(t, dir, fmt.Sprintf("balance-%03d", k*72+i), previewImage(c))
+			a.savePreview(t, dir, fmt.Sprintf("balance-%03d", k*180+i), previewImage(c))
 		}
 		c.close()
 		a.balancePhase = 0
@@ -188,12 +279,20 @@ func (a *desktop) accountFrames(t *testing.T, dir string) {
 		t.Fatal("重置动画初始化失败")
 	}
 	defer m.close()
+	page := a.metricSnapshot(nil)
+	if page == nil {
+		t.Fatal("概览预览初始化失败")
+	}
+	defer page.close()
 	frames := int(m.duration * 60 / time.Second)
 	for i := 0; i <= frames; i++ {
 		if !m.render(float64(i) / float64(frames)) {
 			t.Fatal("重置动画绘制失败")
 		}
-		a.savePreview(t, dir, fmt.Sprintf("reset-%03d", i), previewImage(m.frame))
+		if !page.metricLayer(m.frame, m.entrance, 0, 0, 1) {
+			t.Fatal("无法合成额度条")
+		}
+		a.savePreview(t, dir, fmt.Sprintf("reset-%03d", i), previewImage(page))
 	}
 }
 
@@ -276,6 +375,10 @@ func TestAccountCelebrationNative(t *testing.T) {
 		app.celebrateReset(quotaResultReading(accountResult(420), nil))
 		if !app.intercept(winMsg{Window: app.hwnd, Message: wmKeyDown, WParam: 27}) || app.motion != nil {
 			t.Fatal("Esc 应只跳过这一段庆祝")
+		}
+		app.celebrateReset(quotaResultReading(accountResult(420), nil))
+		if app.intercept(winMsg{Window: app.handles[idQuery], Message: wmLButtonDown}) || app.motion != nil {
+			t.Fatal("局部动画不能吞掉主窗按钮点击")
 		}
 	}
 	bar := balanceTrack(app.controlBounds(idQuota))
