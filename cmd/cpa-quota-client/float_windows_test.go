@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"image"
 	imgcolor "image/color"
@@ -150,6 +151,40 @@ func TestFloatGauge(t *testing.T) {
 	}
 }
 
+func TestFloatQuotaArc(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	token, ok := startGraphics()
+	if !ok {
+		t.Fatal("无法启动 GDI+")
+	}
+	defer stopGraphics.Call(token)
+	a := metricPreviewDesktop(144)
+	defer a.freeFonts()
+	dial := func() *image.RGBA { return a.floatImage(t, a.floatReading(), false) }
+	// 预览初始只有周期额度。总额未知、用尽、满额要能在真实仪表上区分。
+	unknown := dial()
+	setAccount(a, 0)
+	empty := dial()
+	setAccount(a, 5000)
+	full := dial()
+	if bytes.Equal(unknown.Pix, empty.Pix) || bytes.Equal(empty.Pix, full.Pix) {
+		t.Fatal("缺少总额度、零余额和满额必须分开显示")
+	}
+	setAccount(a, 3680)
+	withCache := dial()
+	a.sessions[0].HasCache = false
+	if !bytes.Equal(withCache.Pix, dial().Pix) {
+		t.Fatal("缓存变化干扰了剩余额度弧")
+	}
+	a.sessions = floatFixtures()
+	a.nextFloatSession()
+	v := a.floatReading()
+	if v.centerTPS() != "37" || v.percent != "73.6%" || v.amount != "$36.80" || !strings.Contains(v.label(), "剩余额度 73.6%") {
+		t.Fatalf("切换会话应该只切换本地读数，实际 %s", v.label())
+	}
+}
+
 func TestFloatHintEdges(t *testing.T) {
 	work := windows.Rect{Left: -1920, Right: 0, Top: 80, Bottom: 1080}
 	for _, gauge := range []windows.Rect{
@@ -229,6 +264,7 @@ func TestFloatPreviews(t *testing.T) {
 			tasks[i].SpeedAt = tasks[i].StartedAt
 		}
 		a.sessions = tasks
+		setAccount(a, 3680)
 		v := a.floatReading()
 		primary := a.floatImage(t, v, false)
 		if primary.Rect.Dx() != a.px(70) || primary.Rect.Dy() != a.px(70) {
@@ -257,6 +293,7 @@ func TestFloatPreviews(t *testing.T) {
 			s := tasks[0]
 			s.TPS, s.ContextUsed, s.ContextWindow, s.Input, s.Cached = z.speed, z.used, 100, 1000, z.cached
 			a.sessions = []codexstats.Session{s}
+			setAccount(a, int(z.used)*50)
 			sample := a.floatImage(t, a.floatReading(), false)
 			saveFloatPNG(t, dir, fmt.Sprintf("float-%d", z.used), dpi, sample)
 			draw.Draw(strip, sample.Rect.Add(image.Pt(sample.Rect.Dx()*i, 0)), sample, image.Point{}, draw.Over)
