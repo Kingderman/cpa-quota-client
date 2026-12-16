@@ -173,6 +173,7 @@ func (a *desktop) collectBankedReset() {
 				before := a.reading
 				a.reading = quotaResultReading(result.quota, result.quotaErr)
 				a.reading.performance = before.performance
+				a.refreshFloat()
 				// 仅在兑换明确成功且取得新快照后庆祝。冲突后核对到满额也不等于本次兑换成功。
 				if result.redeemed && result.quotaErr == nil && a.reading.status == "" {
 					a.celebrateReset(before)

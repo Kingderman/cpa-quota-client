@@ -213,8 +213,14 @@ func (c *canvas) miniPage() {
 
 func (c *canvas) taskButton(b rect, hot bool) {
 	c.box(b, 0, white)
-	if hot && c.enabled(idSessionPick) {
-		c.box(b, controlRadius, backdrop)
+	arrow := body
+	if c.fast.card && !c.mini() && !c.listing() {
+		c.fastBackdrop(fastSessionBounds(), overviewTrend(), false)
+		if hot {
+			arrow = blue
+		}
+	} else if hot && c.enabled(idSessionPick) {
+		c.starLights(b).fadeBand(backdrop)
 	}
 	s, ok := c.currentTask()
 	name, dot := "等待会话", subtle
@@ -242,7 +248,7 @@ func (c *canvas) taskButton(b rect, hot bool) {
 	w := min(b.w-51, c.widthOf(name, -15, false)+3)
 	c.text(rect{b.x + 26, y - 18, w, 36}, name, -15, ink, left)
 	if c.enabled(idSessionPick) {
-		c.icon("down", b.x+38+w, y, body)
+		c.icon("down", b.x+38+w, y, arrow)
 	}
 }
 
@@ -292,8 +298,8 @@ func (c *canvas) miniMetric(id int, b rect, hot bool) {
 	item, _ := c.currentTask()
 	m := metrics(item.Snapshot)[id-idStats]
 	c.box(b, 0, white)
-	if hot {
-		c.box(b, controlRadius, backdrop)
+	if hot && (id != idSpeed || !c.fast.card) {
+		c.starLights(b).fadeBand(backdrop)
 	}
 	if id == idCache {
 		c.text(rect{20, b.y, 125, b.h}, m.title, labelSize, body, left)
@@ -301,16 +307,18 @@ func (c *canvas) miniMetric(id int, b rect, hot bool) {
 		c.icon("right", 316, b.y+b.h/2, subtle)
 		return
 	}
-	c.text(rect{20, b.y + 1, 90, 24}, "输出速度", labelSize, body, left)
+	trend := rect{188, b.y + 20, 132, 31}
 	if c.fast.card {
+		c.fastBackdrop(b, trend, hot)
 		c.icon("priorityBolt", 90, b.y+13, fastBlue)
 	}
+	c.text(rect{20, b.y + 1, 90, 24}, "输出速度", labelSize, body, left)
 	size := c.fitNumber(m.value, -readingSize, 152-c.widthOf(m.unit, 15, true))
 	w := c.widthOf(m.value, size, true)
 	c.number(rect{18, b.y + 22, w + 5, 49}, m.value, size, ink, left)
 	c.number(rect{23 + w, b.y + 35, 45, 32}, m.unit, 15, body, left)
 	if len(item.History) > 0 {
-		c.sparkline(rect{188, b.y + 20, 132, 31}, item.History, c.fast.card)
+		c.sparkline(trend, item.History)
 	}
 }
 

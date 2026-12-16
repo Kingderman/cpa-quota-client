@@ -32,16 +32,14 @@ func (c *canvas) drawMetricPage() {
 	speed := v.tab == idSpeedTab
 	names, values := v.summary()
 	for i := range names {
-		if i == 0 && speed && c.fast.detail {
-			c.drawFastSummary(names[0], values[0])
-			continue
-		}
 		x := 26 + 269*i
 		if i > 0 {
 			c.box(rect{x - 8, 146, 1, 60}, 0, pale)
 		}
 		if i == 0 {
-			if speed {
+			if speed && c.fast.detail {
+				c.icon("priorityBolt", x+26, 157, fastBlue)
+			} else if speed {
 				c.icon("bolt", x+26, 157, ink)
 			} else {
 				c.icon("cache", x+26, 157, ink)

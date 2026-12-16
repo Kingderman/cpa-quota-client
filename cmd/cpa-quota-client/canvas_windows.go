@@ -140,7 +140,7 @@ func (a *desktop) paint(h uintptr) {
 	if a.motion != nil && a.motion.paint(dc, rect{0, 0, pageWidth, pageHeight}) {
 		return
 	}
-	if a.paintFastSummary(dc, ps.Paint) {
+	if a.paintFastSession(dc, ps.Paint) {
 		return
 	}
 	bounds := rect{0, 0, pageWidth, pageHeight}

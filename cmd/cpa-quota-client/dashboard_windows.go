@@ -37,6 +37,9 @@ func (c *canvas) drawPage() {
 		} else {
 			c.box(rect{32, 394, 780, 1}, 0, pale)
 			c.text(rect{32, 404, 215, 36}, "本机会话", -15, ink, left)
+			if c.fast.card {
+				c.fastBackdrop(fastSessionBounds(), overviewTrend(), false)
+			}
 		}
 		if c.hint != "" {
 			c.text(rect{32, 548, 780, 18}, c.hint, captionSize, blueText, left)
@@ -215,8 +218,14 @@ func (c *canvas) drawMetricCard(id int, b rect, hot bool) {
 	c.box(b, 0, white)
 	item, _ := c.currentTask()
 	m := metrics(item.Snapshot)[id-idStats]
-	if hot {
-		c.box(b, controlRadius, backdrop)
+	arrow := subtle
+	if c.fast.card {
+		c.fastBackdrop(fastSessionBounds(), overviewTrend(), false)
+		if hot {
+			arrow = blue
+		}
+	} else if hot {
+		c.starLights(b).fadeBand(backdrop)
 	}
 	y := b.y + b.h/2
 	if id == idCache {
@@ -230,22 +239,20 @@ func (c *canvas) drawMetricCard(id int, b rect, hot bool) {
 		}
 		c.text(rect{x, b.y, 69, b.h}, "输出速度", labelSize, body, left)
 		if len(item.History) > 0 {
-			c.sparkline(rect{b.x + 119, y - 9, 58, 18}, item.History, c.fast.card)
+			c.sparkline(overviewTrend(), item.History)
 		}
 		v := m.value + m.unit
 		c.number(rect{b.x + 186, b.y, 88, b.h}, v, c.fitNumber(v, -16, 87), ink, right)
 	}
-	c.icon("right", b.x+b.w-23, y, subtle)
+	c.icon("right", b.x+b.w-23, y, arrow)
 }
 
-func (c *canvas) sparkline(b rect, samples []float64, fast bool) {
+func (c *canvas) sparkline(b rect, samples []float64) {
 	if len(samples) < 2 {
-		c.shape(border, 1.5, b.x, b.y+b.h/2, b.x+b.w, b.y+b.h/2)
+		x, y := b.x+b.w, b.y+b.h/2
+		c.shape(border, 1.5, b.x, y, x, y)
 		if len(samples) == 1 {
-			if fast {
-				c.fastPulse(b.x+b.w, b.y+b.h/2, 8)
-			}
-			c.dot(b.x+b.w, b.y+b.h/2, 3, blue)
+			c.dot(x, y, 3, blue)
 		}
 		return
 	}
@@ -266,9 +273,6 @@ func (c *canvas) sparkline(b rect, samples []float64, fast bool) {
 	}
 	endY := pts[len(pts)-1]
 	c.shape(blue, 1.7, pts...)
-	if fast {
-		c.fastPulse(b.x+b.w, endY, 8)
-	}
 	c.dot(b.x+b.w, endY, 4, white)
 	c.dot(b.x+b.w, endY, 3, blue)
 }

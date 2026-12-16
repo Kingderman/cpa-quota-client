@@ -5,31 +5,57 @@ import (
 	"unsafe"
 )
 
-// 叠加在现有 DIB 上，不建立透明窗口。坐标相对额度条左端的中线，单位为逻辑像素。
-type resetLights struct {
-	data                 []uint32
-	stride, height       int
-	x0, y0, scale, width float64
-	textEnd              float64
+// 直接叠加在控件的 DIB 上。星芒、光晕共用逻辑坐标，裁剪在物理像素上完成。
+type starLights struct {
+	data           []uint32
+	stride, height int
+	x0, y0, scale  float64
+	clip           rect
+	mask           func(x, y float64) float64
+	width, textEnd float64
 }
 
-func (c *canvas) resetLights(bar rect, textEnd float64) resetLights {
+func (c *canvas) starLights(clip rect) starLights {
 	c.finishGraphics()
 	floatFlush.Call()
-	b := c.pixelBounds(bar)
-	return resetLights{
+	return starLights{
 		data:   unsafe.Slice((*uint32)(c.pixels), c.width*c.height),
 		stride: c.width, height: c.height,
-		x0: float64(b.x), y0: float64(b.y) + float64(b.h)*.5,
-		scale: float64(b.w) / float64(bar.w), width: float64(bar.w), textEnd: textEnd,
+		x0: -float64(c.originX), y0: -float64(c.originY),
+		scale: float64(c.dpi) / 96, clip: c.pixelBounds(clip),
 	}
 }
 
-// 额度数字可能很长。越过轨道上方时只借用两组读数之间的空白，靠近文字前渐隐。
-func (l *resetLights) mix(i, j int, x, y, a float64, tint color) {
+func (c *canvas) resetLights(bar rect, textEnd float64) starLights {
+	l := c.starLights(rect{})
+	b := c.pixelBounds(bar)
+	l.x0, l.y0 = float64(b.x), float64(b.y)+float64(b.h)*.5
+	l.width, l.textEnd = float64(bar.w), textEnd
+	l.scale = float64(b.w) / l.width
+	return l
+}
+
+func (l *starLights) mix(i, j int, x, y, a float64, tint color) {
 	if a < 1./256 {
 		return
 	}
+	if l.width > 0 {
+		a = l.resetOpacity(x, y, a)
+	} else if i < l.clip.x || i >= l.clip.x+l.clip.w || j < l.clip.y || j >= l.clip.y+l.clip.h {
+		return
+	} else if l.mask != nil {
+		a *= l.mask(x, y)
+	}
+	if a < 1./256 {
+		return
+	}
+	idx := j*l.stride + i
+	base := color(l.data[idx] & 0xffffff)
+	l.data[idx] = uint32(trackTint(base, tint, a).argb())
+}
+
+// 额度数字可能很长。越过轨道上方时只借用两组读数之间的空白，靠近文字前渐隐。
+func (l *starLights) resetOpacity(x, y, a float64) float64 {
 	// 亮带中部不需要裁剪。只在边缘计算淡出，降低高倍缩放时的合成开销。
 	if l.textEnd > 0 {
 		if y > 13 {
@@ -48,16 +74,11 @@ func (l *resetLights) mix(i, j int, x, y, a float64, tint color) {
 	if edge := min(x, l.width-x); edge < 27 {
 		a *= resetEase(edge / (7 + 20*resetEase((math.Abs(y)-8)/12)))
 	}
-	if a < 1./256 {
-		return
-	}
-	idx := j*l.stride + i
-	base := color(l.data[idx] & 0xffffff)
-	l.data[idx] = uint32(trackTint(base, tint, a).argb())
+	return a
 }
 
 // 光晕使用渐变衰减，星芒和常驻星空共享曲线采样，边缘随屏幕缩放。
-func (l *resetLights) glow(x, y, w, h, a float64, tint color, star bool) {
+func (l *starLights) glow(x, y, w, h, a float64, tint color, star bool) {
 	if a <= 0 || w <= 0 || h <= 0 {
 		return
 	}
@@ -88,7 +109,7 @@ func (l *resetLights) glow(x, y, w, h, a float64, tint color, star bool) {
 }
 
 // 彗尾从星心向后收细，沿法线计算像素覆盖率，避免斜线在低倍缩放时闪烁。
-func (l *resetLights) ray(x, y, dx, dy, r, a float64, tint color) {
+func (l *starLights) ray(x, y, dx, dy, r, a float64, tint color) {
 	length := math.Hypot(dx, dy)
 	if length < .5 || a <= 0 {
 		return
@@ -120,7 +141,7 @@ func (l *resetLights) ray(x, y, dx, dy, r, a float64, tint color) {
 	}
 }
 
-func (l resetLights) gather(s trackState, t float64, reverse bool) {
+func (l starLights) gather(s trackState, t float64, reverse bool) {
 	// 极低或零余额时依旧能看见汇聚的光，底下的轨道保持真实长度。
 	fill := s.pct * l.width / 100
 	origin := max(14., max(fill/2, fill-19)*s.light)
@@ -162,7 +183,7 @@ func (l resetLights) gather(s trackState, t float64, reverse bool) {
 }
 
 // 两束光丝加速旋入，落点始终跟随主星。
-func (l *resetLights) chargeStreams(origin, fill, t float64, reverse bool) {
+func (l *starLights) chargeStreams(origin, fill, t float64, reverse bool) {
 	strength := resetEase(t/.18) * (1 - resetEase((t-.50)/.27))
 	if strength <= 0 {
 		return
@@ -219,7 +240,7 @@ func (l *resetLights) chargeStreams(origin, fill, t float64, reverse bool) {
 }
 
 // 冲击波以额度末端为圆心，放射线偏向已经填充的轨道。
-func (l *resetLights) nova(x, t float64) {
+func (l *starLights) nova(x, t float64) {
 	if t <= 0 || t >= 1 {
 		return
 	}

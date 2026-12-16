@@ -753,6 +753,7 @@ func (a *desktop) clearRemote() {
 	a.cancelRequests()
 	a.clearBankedReset()
 	a.reading = panelReading{}
+	a.refreshFloat()
 	a.catalog = catalog{}
 	setText(a.handles[idFilter], "")
 	// 隐藏页的辅助功能名称也不能留下旧密钥对应的读数。
@@ -848,6 +849,7 @@ func (a *desktop) collect() {
 				a.filterCatalog()
 			} else {
 				a.reading = quotaResultReading(r.data, r.err)
+				a.refreshFloat()
 				if r.err == nil {
 					a.playBalance()
 					a.fetchPerformance()

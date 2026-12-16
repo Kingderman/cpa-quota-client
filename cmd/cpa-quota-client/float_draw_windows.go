@@ -34,6 +34,7 @@ type floatView struct {
 	index, count        int
 	speed               metric
 	cache, context      string
+	amount, percent     string
 }
 
 func (v floatView) label() string {
@@ -47,12 +48,17 @@ func (v floatView) label() string {
 	if v.fast {
 		task += "，已发送 Fast 请求"
 	}
-	return fmt.Sprintf("%s，%s，%s。%s %s，缓存命中率 %s，上下文占用 %s。", title, task, v.status, v.speed.title, v.speed.display(), v.cache, v.context)
+	return fmt.Sprintf("%s，%s，%s。%s %s，剩余额度 %s %s，缓存命中率 %s，上下文占用 %s。", title, task, v.status, v.speed.title, v.speed.display(), v.percent, v.amount, v.cache, v.context)
 }
 
 func (a *desktop) floatReading() floatView {
 	var s codexstats.Session
 	v := floatView{count: len(a.sessions), fast: a.fast.dial}
+	// 额度属于当前 Key，切换本机会话只改变速度和缓存读数。
+	v.amount, v.percent = a.reading.totalBalance()
+	if v.percent == "" {
+		v.percent = "—"
+	}
 	switch {
 	case v.count > 0:
 		v.index = a.floatIndex()
@@ -94,8 +100,7 @@ func (a *desktop) floatHit(x, y int) uintptr {
 	return floatCaption
 }
 
-// 开口弧占整圆的 2/3，从左下顺时针填充。底部四点各代表 25%，
-// 例如 62.5% 绘制两个实心点、第三个半满和第四个空心点。
+// 本机的上下文和缓存分段独立于服务端余额。
 func (v floatView) gauge() (sweep float64, dots [4]float64) {
 	s := v.snapshot
 	sweep = -1
@@ -122,29 +127,28 @@ func (v floatView) centerTPS() string {
 
 func (c *canvas) drawFloat(v floatView) {
 	c.box(rect{0, 0, floatWidth, floatHeight}, 0, white)
-	ink, mark := floatInk, floatAccent
+	ink, unit := floatInk, floatMuted
 	if v.count == 0 {
-		ink, mark = floatMuted, floatMuted
+		ink = floatMuted
 	}
 	value := v.centerTPS()
 	size := c.fitNumber(value, -22, 35)
 	if v.fast {
-		c.dot(floatCenter, floatCenter, 19, fastPaper)
-		c.fastPulse(floatCenter, floatCenter, 19)
+		unit = fastBlue
+		c.fastDial()
 	}
-	_, quarters := v.gauge()
-	if quarters[0] < 0 {
+	if v.percent == "—" || v.percent == "" {
 		for i := 0; i < 12; i++ {
 			c.arc(floatCenter, floatCenter, floatArcRadius, float64(155+i*20), 10, 2, floatQuiet)
 		}
 	} else {
 		c.arc(floatCenter, floatCenter, floatArcRadius, 150, 240, 3, floatTrack)
-		sweep := (quarters[0] + quarters[1] + quarters[2] + quarters[3]) * 60
+		sweep := 240 * barPercent(v.percent) / 100
 		if sweep > 0 {
-			c.arc(floatCenter, floatCenter, floatArcRadius, 150, sweep, 3, mark)
+			c.arc(floatCenter, floatCenter, floatArcRadius, 150, sweep, 3, floatAccent)
 		}
 	}
-	c.number(rect{21, 46, 28, 14}, "TPS", -10, floatMuted, center)
+	c.number(rect{21, 46, 28, 14}, "TPS", -10, unit, center)
 	// 圆心只显示整数。保持标识和小数留在悬停面板。
 	c.number(rect{16, 17, 38, 30}, value, size, ink, center)
 	c.floatGlass(floatRadius, floatInset)
@@ -160,31 +164,35 @@ func (c *canvas) drawFloatHint(v floatView) {
 		status = fmt.Sprintf("%d / %d", v.index+1, v.count)
 	}
 	nameW := min(121, c.widthOf(v.project, -14, false)+4)
-	c.dot(28, 33, 3, rightColor)
+	if v.fast {
+		c.icon("priorityBolt", 26, 33, fastBlue)
+	} else {
+		c.dot(28, 33, 3, rightColor)
+	}
 	c.text(rect{38, 19, nameW, 28}, v.project, -14, floatInk, left)
 	if v.id != "" {
 		c.number(rect{44 + nameW, 19, 76, 28}, "#"+v.id, 12, floatMuted, left)
 	}
 	c.text(rect{240, 19, 49, 28}, status, 12, rightColor, right)
-	c.box(rect{26, 52, 262, 1}, 0, floatDivider)
+	c.box(rect{26, 49, 262, 1}, 0, floatDivider)
 	s := v.snapshot
 	cache, counts := "—", "等待输入记录"
 	if s.HasCache && s.Input > 0 {
 		cache = ratioText(100*float64(s.Cached)/float64(s.Input)) + "%"
 		counts = tokens(s.Cached) + " / " + tokens(s.Input)
 	}
-	if v.fast {
-		c.box(rect{19, 58, 278, 36}, 10, fastPaper)
-	}
-	c.text(rect{26, 59, 64, 33}, "本地速度", 13, floatMuted, left)
+	c.text(rect{26, 54, 64, 25}, "本地速度", 13, floatMuted, left)
 	value := v.speed.value + v.speed.unit
-	c.number(rect{86, 59, 75, 33}, value, c.fitNumber(value, -14, 73), floatInk, right)
-	c.text(rect{164, 59, 125, 33}, v.speed.caption, 12, floatMuted, right)
-	c.text(rect{26, 96, 64, 33}, "缓存命中", 13, floatMuted, left)
-	c.number(rect{86, 96, 75, 33}, cache, -14, blueText, right)
-	c.text(rect{164, 96, 125, 33}, counts, 12, floatMuted, right)
-	if s.HasCache && s.Input > 0 {
-		c.bar(rect{26, 132, 262, 4}, 100*float64(s.Cached)/float64(s.Input), blue)
+	c.number(rect{86, 54, 75, 25}, value, c.fitNumber(value, -14, 73), floatInk, right)
+	c.text(rect{164, 54, 125, 25}, v.speed.caption, 12, floatMuted, right)
+	c.text(rect{26, 80, 64, 25}, "剩余额度", 13, floatMuted, left)
+	c.number(rect{86, 80, 75, 25}, v.percent, c.fitNumber(v.percent, -14, 73), blueText, right)
+	c.number(rect{164, 80, 125, 25}, v.amount, c.fitNumber(v.amount, -12, 123), floatMuted, right)
+	c.text(rect{26, 106, 64, 25}, "缓存命中", 13, floatMuted, left)
+	c.number(rect{86, 106, 75, 25}, cache, -14, floatInk, right)
+	c.text(rect{164, 106, 125, 25}, counts, 12, floatMuted, right)
+	if _, quarters := v.gauge(); quarters[0] >= 0 {
+		c.bar(rect{26, 132, 262, 4}, 25*(quarters[0]+quarters[1]+quarters[2]+quarters[3]), blue)
 	}
 	note := "拖动圆环移动  ·  双击打开主窗口"
 	if v.count > 1 {

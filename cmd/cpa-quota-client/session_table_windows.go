@@ -26,9 +26,13 @@ func (c *canvas) drawSessionRow(row int, b rect, hot bool) {
 	if !ok {
 		return
 	}
+	y := b.y + b.h/2
+	trend := rect{459, y - 7, 65, 14}
 	c.box(b, 0, white)
-	if hot {
-		c.box(b.inset(1), 7, backdrop)
+	if c.fast.rows[row] {
+		c.fastBackdrop(b.inset(1), trend, hot)
+	} else if hot {
+		c.starLights(b.inset(1)).fadeBand(backdrop)
 	}
 	if row != 0 {
 		c.box(rect{33, b.y, 778, 1}, 0, pale)
@@ -37,7 +41,6 @@ func (c *canvas) drawSessionRow(row int, b rect, hot bool) {
 	if model == "" {
 		model = "—"
 	}
-	y := b.y + b.h/2
 	c.text(rect{36, b.y, 153, b.h}, s.Project, -14, ink, left)
 	c.number(rect{199, b.y, 83, b.h}, "#"+s.ID, 13, subtle, left)
 	c.text(rect{288, b.y, 128, b.h}, model, 14, body, left)
@@ -48,7 +51,7 @@ func (c *canvas) drawSessionRow(row int, b rect, hot bool) {
 		c.icon("priorityBolt", 436, y, fastBlue)
 		tone = fastInk
 	}
-	c.sparkline(rect{459, y - 7, 65, 14}, s.History, c.fast.rows[row])
+	c.sparkline(trend, s.History)
 	c.number(rect{537, b.y, 63, b.h}, m[1].value, c.fitNumber(m[1].value, -15, 55), tone, right)
 	c.number(rect{660, b.y, 103, b.h}, m[2].value+m[2].unit, -15, ink, right)
 	c.icon("right", 800, y, subtle)
