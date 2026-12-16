@@ -81,6 +81,7 @@ func (a *desktop) balancePointer(h, pos uintptr) {
 func (c *canvas) balanceBar(b rect, pct float64, tone color) {
 	if m := c.motion; m != nil && m.reset != nil {
 		if c.metricLayer(m.frame, m.entrance, 0, 0, 1) {
+			m.reset.burst(c, m.progress)
 			return
 		}
 	}

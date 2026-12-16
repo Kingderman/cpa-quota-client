@@ -120,6 +120,7 @@ func TestAccountOverview(t *testing.T) {
 				t.Fatal("应以本次返回的余额为终点")
 			}
 			checkResetBounds(t, a, m)
+			checkResetBurst(t, a, m)
 			end := previewImage(m.detail)
 			for _, p := range []float64{0, .1, .32, .6, .89, 1} {
 				if !m.render(p) || bytes.Equal(previewImage(m.frame).Pix, end.Pix) != (p == 1) {
@@ -183,6 +184,76 @@ func checkResetBounds(t *testing.T, a *desktop, m *metricMotion) {
 				t.Fatalf("第 %d 行左右边界发生变化", y)
 			}
 		}
+	}
+}
+
+func TestResetAcceleration(t *testing.T) {
+	r := resetEffect{from: 8.4, to: 73.6, sweep: true}
+	at := func(ms int) float64 {
+		return r.state(float64(time.Duration(ms)*time.Millisecond) / float64(resetDuration)).pct
+	}
+	if at(0) != r.from || at(700) != r.from {
+		t.Fatal("蓄力时不能抢先改变进度")
+	}
+	last := 0.
+	for ms := 1050; ms <= 2100; ms += 350 {
+		step := at(ms) - at(ms-350)
+		if step <= last {
+			t.Fatalf("冲刺没有持续加速 %d ms", ms)
+		}
+		last = step
+	}
+	for _, ms := range []int{2100, 2320, 2800, 3200} {
+		if at(ms) != r.to {
+			t.Fatal("星光溢出不应使余额超出真实终点", at(ms))
+		}
+	}
+	r.sweep = false
+	if at(1250) != r.to {
+		t.Fatal("没有可比较的旧值时不能模拟余额增加")
+	}
+}
+
+// 星芒可以短暂越过轨道，但不能盖住金额、百分比或相邻控件。
+func checkResetBurst(t *testing.T, a *desktop, m *metricMotion) {
+	t.Helper()
+	c := a.newCanvas(a.controlBounds(idQuota))
+	if c == nil {
+		t.Fatal("无法绘制星光")
+	}
+	defer c.close()
+	c.drawControl(idQuota, false, false)
+	original := previewImage(c)
+	a.motion = m
+	defer func() { a.motion = nil }()
+	band := c.pixelBounds(m.entrance)
+	visible := false
+	for _, ms := range []int{2130, 2240, 2400, 2520, 2660, 2780} {
+		if !m.render(float64(time.Duration(ms)*time.Millisecond) / float64(m.duration)) {
+			t.Fatal("爆发帧失败")
+		}
+		c.drawControl(idQuota, false, false)
+		frame := previewImage(c)
+		for y := 0; y < c.height; y++ {
+			if y >= band.y && y < band.y+band.h {
+				continue
+			}
+			for x := 0; x < c.width; x++ {
+				base := original.RGBAAt(x, y)
+				if frame.RGBAAt(x, y) == base {
+					continue
+				}
+				if base.R != 255 || base.G != 255 || base.B != 255 || x < band.x || x >= band.x+band.w {
+					t.Fatalf("星光覆盖了读数或越过左右边界 %d DPI (%d,%d)", a.dpi, x, y)
+				}
+				if y < band.y-a.px(14) {
+					visible = true
+				}
+			}
+		}
+	}
+	if !visible {
+		t.Fatal("主星抵达后应有可见的星芒越过轨道")
 	}
 }
 
@@ -284,12 +355,22 @@ func (a *desktop) accountFrames(t *testing.T, dir string) {
 		t.Fatal("概览预览初始化失败")
 	}
 	defer page.close()
+	// 真实的额度控件还会在空白处叠加星芒，每帧都按原生绘制路径合成。
+	quota := a.controlBounds(idQuota)
+	layer := a.newCanvas(quota)
+	if layer == nil {
+		t.Fatal("额度控件预览初始化失败")
+	}
+	defer layer.close()
+	a.motion = m
+	defer func() { a.motion = nil }()
 	frames := int(m.duration * 60 / time.Second)
 	for i := 0; i <= frames; i++ {
 		if !m.render(float64(i) / float64(frames)) {
 			t.Fatal("重置动画绘制失败")
 		}
-		if !page.metricLayer(m.frame, m.entrance, 0, 0, 1) {
+		layer.drawControl(idQuota, false, false)
+		if !page.metricLayer(layer, quota, 0, 0, 1) {
 			t.Fatal("无法合成额度条")
 		}
 		a.savePreview(t, dir, fmt.Sprintf("reset-%03d", i), previewImage(page))
