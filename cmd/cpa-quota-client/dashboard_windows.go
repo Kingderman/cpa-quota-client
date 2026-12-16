@@ -340,7 +340,7 @@ func (c *canvas) drawQuota(b rect) {
 			pct = value
 		}
 		size := c.fitNumber(value, -52, 610)
-		c.number(rect{30, b.y, 618, 71}, value, size, ink, left)
+		c.quotaNumber(rect{30, b.y, 618, 71}, value, size, ink, left)
 		if pct != "" {
 			ratio := barPercent(pct)
 			tone := blue
@@ -351,7 +351,7 @@ func (c *canvas) drawQuota(b rect) {
 				if ratio == 0 && tone != red {
 					pct = "<0.1%"
 				}
-				c.number(rect{655, b.y + 20, 157, 40}, pct, c.fitNumber(pct, -22, 155), tone, right)
+				c.quotaNumber(rect{655, b.y + 20, 157, 40}, pct, c.fitNumber(pct, -22, 155), tone, right)
 			}
 			c.balanceBar(b, ratio, tone)
 		}

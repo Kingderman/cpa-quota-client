@@ -134,6 +134,9 @@ func (c *canvas) drawBalanceTrack(b rect, s trackState) {
 	pulse := math.Sin(angle)
 	glowX := starX * s.light
 	flare := resetEase(s.impact/.13) * (1 - resetEase(s.impact))
+	// 只点亮已经填充的部分。窄亮边先扫过，较宽的蓝白余辉随后消散。
+	front := fill * math.Pow(max(0., 1-s.impact/.44), 2)
+	flash := resetEase(s.impact/.034) * (1 - resetEase((s.impact-.12)/.33))
 	nebula := min(1., (field.density-8)/44)
 	comet := s.meteor(fill, .03, -3.5, 1)
 	if s.phase >= .5 {
@@ -159,7 +162,7 @@ func (c *canvas) drawBalanceTrack(b rect, s trackState) {
 		cy := center + offset*scale
 		top, bottom := cy-h*scale, cy+h*scale
 		col := color(0xe9ecf0)
-		var ridge, fold, haze, mist, tailY, tail, beam, core, starGlow, arc, wake, echo float64
+		var ridge, fold, haze, mist, tailY, tail, beam, core, starGlow, arc, wake, echo, shock, afterglow float64
 		if filled {
 			col = trackTint(field.start, field.end, x/fill)
 			// 将缓慢起伏的远景和近处的细光带分开，余量越少，星云越暗。
@@ -185,6 +188,10 @@ func (c *canvas) drawBalanceTrack(b rect, s trackState) {
 				arc = 11 * math.Sin(d/62) * math.Cos(d/137+angle)
 				wake = s.power * bell(d/166)
 				echo = flare * bell((d+92*math.Sin(math.Pi*s.impact))/32)
+				if flash > 0 {
+					shock = flash * bell((x-front)/47)
+					afterglow = flash * resetEase((x-front+62)/96)
+				}
 			}
 		}
 		for j := max(0, int(top)); j < min(c.height, int(math.Ceil(bottom))); j++ {
@@ -210,6 +217,10 @@ func (c *canvas) drawBalanceTrack(b rect, s trackState) {
 						tone = trackTint(tone, 0xb497ff, echo*.77)
 					}
 					tone = trackTint(tone, white, core*(.54*bell(y/5)+.36*bell(y/1.5)))
+				}
+				if flash > 0 {
+					tone = trackTint(tone, 0x4bbfff, afterglow*.66)
+					tone = trackTint(tone, white, shock*.85+afterglow*(.86*bell(y/4.4)+.19*bell(y/10)))
 				}
 				if fill >= 22 {
 					tone = trackTint(tone, white, (.34+.08*pulse+.44*flare)*starGlow*bell(y/5)+(.21+.46*flare)*bell((x-starX)/33)*bell(y/1.1))

@@ -345,7 +345,7 @@ func (a *desktop) accountFrames(t *testing.T, dir string) {
 	setAccount(a, 5000)
 	a.banked.status.Remaining = 2
 	a.banked.notice = "已重置额度"
-	m := a.newResetMotion(before)
+	m := a.newResetCelebration(before)
 	if m == nil {
 		t.Fatal("重置动画初始化失败")
 	}

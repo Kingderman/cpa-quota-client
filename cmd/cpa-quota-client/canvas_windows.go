@@ -218,6 +218,11 @@ const (
 )
 
 func (c *canvas) widthOf(text string, size int, latin bool) int {
+	return (c.textPixels(text, size, latin)*96 + c.dpi - 1) / c.dpi
+}
+
+// 数字轮逐位排版时保留字体实际步长，避免每一位都取整产生累计偏移。
+func (c *canvas) textPixels(text string, size int, latin bool) int {
 	prev := c.useFont(size, latin)
 	defer selectObject.Call(c.dc, prev)
 	s, err := windows.UTF16FromString(text)
@@ -226,7 +231,7 @@ func (c *canvas) widthOf(text string, size int, latin bool) int {
 	}
 	var extent [2]int32
 	textExtent.Call(c.dc, uintptr(unsafe.Pointer(&s[0])), uintptr(len(s)-1), uintptr(unsafe.Pointer(&extent[0])))
-	return (int(extent[0])*96 + c.dpi - 1) / c.dpi
+	return int(extent[0])
 }
 
 func (c *canvas) text(b rect, s string, size int, ink color, align int) {
