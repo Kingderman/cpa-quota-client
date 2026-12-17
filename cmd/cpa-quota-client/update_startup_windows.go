@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"time"
-	"unsafe"
 
 	"github.com/Kingderman/cpa-quota-client/internal/clientupdate"
 )
@@ -106,9 +105,6 @@ func (a *desktop) canOfferStartupUpdate() bool {
 }
 
 func (a *desktop) askStartupUpdate(tag string) bool {
-	text := wide("CPA 额度助手 " + tag + " 已发布。现在下载安装并重启吗？")
-	const yesNoQuestionDefaultNo = 0x0004 | 0x0020 | 0x0100
-	id, _, _ := messageBox.Call(a.hwnd, uintptr(unsafe.Pointer(text)),
-		uintptr(unsafe.Pointer(wide("发现新版本"))), yesNoQuestionDefaultNo)
-	return id == 6 // IDYES
+	dialog := updateNotice(currentBuildVersion, tag, a.updateSource.Label())
+	return a.showNotice(dialog) == noticeInstall
 }

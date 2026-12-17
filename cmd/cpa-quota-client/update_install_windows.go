@@ -287,7 +287,7 @@ func runUpdateHelper(args []string) {
 	}
 	if !signaled(parent, updateExitWait) {
 		cleanupStageFiles(stage, updateNewEXE)
-		popup("旧版仍在运行，未安装更新。")
+		popup(runningNotice)
 		return
 	}
 	backup := filepath.Join(stage, updateBackupEXE)
@@ -300,7 +300,7 @@ func runUpdateHelper(args []string) {
 				return
 			}
 		}
-		popup("未替换旧版。请双击 cpa-quota-client.exe 重新打开。")
+		popup(unchangedNotice)
 		return
 	}
 	// The download and the live executable must still be the exact pair we
@@ -327,7 +327,7 @@ func runUpdateHelper(args []string) {
 		return
 	}
 	if _, err := startUpdatedClient(target, follow, true, currentBuildVersion); err != nil {
-		popup("已恢复旧版文件。请双击 cpa-quota-client.exe 重新打开。")
+		popup(restoredNotice)
 	} else {
 		cleanupStageFiles(stage, updateNewEXE, updateBackupEXE, updateRestoreEXE)
 	}
@@ -373,9 +373,9 @@ func restoreUpdateTarget(stage, target string, oldDigest, newDigest [sha256.Size
 
 func showUpdateBackup(backup string, oldDigest [sha256.Size]byte) {
 	if digest, err := hashUpdateFile(backup, io.Discard); err == nil && digest == oldDigest {
-		popup("无法自动恢复。请退出额度助手，将以下备份复制回程序目录，并改名为 cpa-quota-client.exe：\n" + backup)
+		popup(backupNotice(backup))
 	} else {
-		popup("无法验证旧版备份。请勿运行暂存文件，请从 GitHub 或 Gitee 的正式发行版手动下载。\n" + clientupdate.ReleasePage + "\n" + clientupdate.GiteeReleasePage)
+		popup(downloadNotice)
 	}
 }
 

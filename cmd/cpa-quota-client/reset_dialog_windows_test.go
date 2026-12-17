@@ -34,14 +34,14 @@ func TestResetDialog(t *testing.T) {
 		}
 		for _, n := range []int{1, 3, 1000000} {
 			a.banked.status.Remaining = n
-			b := rect{0, 0, resetDialogWidth, resetDialogHeight}
+			b := rect{0, 0, dialogWidth, resetDialogHeight}
 			c := a.newCanvas(b)
 			if c == nil {
 				t.Fatal("无法绘制确认窗")
 			}
 			c.box(b, 0, white)
-			for i := range resetParts {
-				c.drawResetPart(i, false, false)
+			for i, part := range resetParts {
+				c.drawResetPart(i, false, part.id == resetCancel)
 			}
 			if dir != "" {
 				a.savePreview(t, dir, fmt.Sprintf("confirm-%d", n), previewImage(c))
@@ -68,7 +68,7 @@ func TestResetDialog(t *testing.T) {
 		summary, _, _ := closeGetItem.Call(h, resetSummary)
 		cancel, _, _ := closeGetItem.Call(h, resetCancel)
 		use, _, _ := closeGetItem.Call(h, resetUse)
-		if summary == 0 || cancel == 0 || use == 0 || !strings.Contains(readText(summary, 200), "剩余 2 张") {
+		if readText(h, 64) != title || summary == 0 || cancel == 0 || use == 0 || !strings.Contains(readText(summary, 200), "剩余 2 张") {
 			bad = true
 			endCloseDialog.Call(h, 0)
 			return ret

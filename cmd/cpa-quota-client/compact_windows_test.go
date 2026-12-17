@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"image"
 	"os"
 	"os/exec"
 	"runtime"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -95,11 +97,25 @@ func TestCompactNative(t *testing.T) {
 		}
 	}
 	check(miniWidth, miniHeight)
+	checkTask := func(index int) {
+		t.Helper()
+		for _, id := range []int{idSessionPick, idSpeed, idCache} {
+			label := readText(app.handles[id], 512)
+			if label != app.label(id) || !strings.Contains(label, app.sessions[index].ID) {
+				t.Fatalf("小窗控件 %d 未切换至第 %d 个会话：%s", id, index+1, label)
+			}
+		}
+	}
+	checkTask(0)
+	app.nextFloatSession()
+	checkTask(1)
 	app.tray.track = func(menu uintptr, x, y int32) int { return 1001 }
 	click(idSessionPick)
 	if app.selectedID != app.sessions[1].ID {
 		t.Fatal("未选中第二个会话")
 	}
+	app.nextFloatSession()
+	checkTask(1) // 小窗已明确固定会话，不再跟随浮窗。
 	app.tray.track = func(menu uintptr, x, y int32) int { return idPrices }
 	click(idMore)
 	check(pageWidth, pageHeight)
@@ -243,7 +259,60 @@ func TestCompactLayout(t *testing.T) {
 		a.reading = quotaResultReading(quotaclient.Result{QuotaVersion: 2, Limits: []quotaclient.Limit{{Period: "total", RemainingPercent: "99.9", RemainingUSD: "9223372036854.775806"}}}, nil)
 		a.reading.updated = now
 		a.previewCompact(t, dir, "mini-amount")
+		a.reading = panelReading{status: "服务器拒绝了此密钥（HTTP 401），请检查密钥和服务器地址"}
+		a.previewCompact(t, dir, "mini-error")
+		a.reading = panelReading{status: panelNoMonetary, updated: now}
+		a.previewCompact(t, dir, "mini-no-limit")
+		a.reading = quotaResultReading(quotaclient.Result{QuotaVersion: 2, Limits: []quotaclient.Limit{
+			{Period: "total", LimitUSD: "50.00", RemainingPercent: "0.0", RemainingUSD: "0.000001"},
+		}}, nil)
+		a.reading.updated = now
+		a.reading.performance = fastPreviewPerformance()
+		a.hover = idQuery
+		a.previewCompact(t, dir, "mini-tiny")
+		if dir != "" {
+			a.hover, a.compact = 0, false
+			a.preview(t, dir, "account-tiny")
+		}
 		a.freeFonts()
+	}
+}
+
+func TestSmallBalanceLabels(t *testing.T) {
+	a := metricPreviewDesktop(120)
+	for value, tone := range map[string]color{"—": subtle, "0.0%": red, "<0.1%": blueText, "10.0%": red, "10.1%": blueText} {
+		if balanceLabelColor(value) != tone {
+			t.Fatal("总余额警示颜色不一致", value)
+		}
+	}
+	for _, tc := range []struct{ amount, percentage, display string }{
+		{"0.000001", "0.0", "<0.1%"},
+		{"0.00", "0.0", "0.0%"},
+		{"0.05", "0.1", "0.1%"},
+	} {
+		total := quotaclient.Limit{Period: "total", LimitUSD: "50.00", RemainingUSD: tc.amount, RemainingPercent: json.Number(tc.percentage)}
+		a.reading = quotaResultReading(quotaclient.Result{QuotaVersion: 2, Limits: []quotaclient.Limit{total}}, nil)
+		if a.reading.smallBalance(-1) || a.reading.smallBalance(1) {
+			t.Fatal("越界档位应视为未知")
+		}
+		for _, compact := range []bool{true, false} {
+			a.compact = compact
+			if s := a.label(idQuota); !strings.Contains(s, "$"+tc.amount+" "+tc.display) {
+				t.Fatalf("小窗和概览读数不一致：%s", s)
+			}
+		}
+		if v := a.floatReading(); v.percent != tc.display || v.amount != "$"+tc.amount {
+			t.Fatalf("悬浮窗读数不一致：%s", v.label())
+		}
+		if _, pct := a.reading.totalBalance(); pct != tc.percentage+"%" {
+			t.Fatalf("修正显示值时改变了原始比例：%s", pct)
+		}
+		daily := total
+		daily.Period = "daily"
+		a.reading = quotaResultReading(quotaclient.Result{QuotaVersion: 2, Limits: []quotaclient.Limit{daily, total}}, nil)
+		if s := a.label(idQuota); strings.Count(s, tc.display) != 2 {
+			t.Fatalf("多档读数不一致：%s", s)
+		}
 	}
 }
 

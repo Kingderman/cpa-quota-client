@@ -32,7 +32,7 @@ func TestDesktopPreviews(t *testing.T) {
 		t.Fatal("无法初始化 GDI+")
 	}
 	defer stopGraphics.Call(token)
-	for _, dpi := range []int{96, 120, 144} {
+	for _, dpi := range []int{96, 120, 144, 168, 192} {
 		a := newDesktop(dpi)
 		a.page = overview
 		a.setSessions(nil, "未找到 Codex 会话", nil)
@@ -116,7 +116,16 @@ func TestDesktopPreviews(t *testing.T) {
 		a.preview(t, dir, "error")
 		a.page = prices
 		a.preview(t, dir, "waiting")
+		a.request.begin()
+		a.preview(t, dir, "catalog-loading")
+		a.request.invalidate()
+		a.catalog.status = "连接服务器超时，请稍后重试。"
+		a.preview(t, dir, "catalog-error")
+		a.catalog.status, a.catalog.unavailable = "", true
+		a.preview(t, dir, "catalog-unavailable")
+		a.catalog.unavailable = false
 		a.catalog.updated = now
+		a.preview(t, dir, "catalog-empty")
 		for i, m := range []string{"example-large", "example-mini", "example-max", "example-fast", "example-reasoning", "example-vision", "example-text"} {
 			p := quotaclient.Price{Model: m, Currency: "USD", InputMicro: 2_000_000, OutputMicro: 12_000_000, CacheReadMicro: 200_000, CacheCreationMicro: 2_500_000}
 			if i == 2 || i == 4 {
@@ -128,6 +137,8 @@ func TestDesktopPreviews(t *testing.T) {
 			}
 			a.catalog.items = append(a.catalog.items, p)
 		}
+		a.catalog.filter("offline-demo")
+		a.preview(t, dir, "catalog-no-match")
 		a.catalog.filter("")
 		a.preview(t, dir, "catalog")
 		a.catalog.items[0] = quotaclient.Price{Model: "very-long-model-name-with-channel-and-suffix-that-needs-a-second-view", Currency: "USD", InputMicro: 9223372036854775807, OutputMicro: 9223372036854775807, CacheReadMicro: 9223372036854775807, CacheCreationMicro: 9223372036854775807}
@@ -165,6 +176,10 @@ func (a *desktop) preview(t *testing.T, dir, name string) {
 				c.text(controls[id].bounds, "https://cpa.example.com", 15, ink, left)
 			case idKey:
 				c.text(controls[id].bounds, "•••••••••••••••••••", 15, ink, left)
+			case idFilter:
+				if name == "catalog-no-match" {
+					c.text(controls[id].bounds, "offline-demo", 14, ink, left)
+				}
 			}
 			continue
 		}
@@ -223,7 +238,7 @@ func savePreviewFile(t *testing.T, path string, img image.Image) {
 
 func (a *desktop) previewClose(t *testing.T, dir string) {
 	t.Helper()
-	c := a.newCanvas(rect{0, 0, closeWidth, closeHeight})
+	c := a.newCanvas(rect{0, 0, dialogWidth, closeHeight})
 	if c == nil {
 		t.Fatal("无法生成退出弹窗预览")
 	}

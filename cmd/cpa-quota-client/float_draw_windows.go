@@ -55,7 +55,7 @@ func (a *desktop) floatReading() floatView {
 	var s codexstats.Session
 	v := floatView{count: len(a.sessions), fast: a.fast.dial}
 	// 额度属于当前 Key，切换本机会话只改变速度和缓存读数。
-	v.amount, v.percent = a.reading.totalBalance()
+	v.amount, v.percent = a.reading.displayTotalBalance()
 	if v.percent == "" {
 		v.percent = "—"
 	}
@@ -143,8 +143,11 @@ func (c *canvas) drawFloat(v floatView) {
 		}
 	} else {
 		c.arc(floatCenter, floatCenter, floatArcRadius, 150, 240, 3, floatTrack)
-		sweep := 240 * barPercent(v.percent) / 100
-		if sweep > 0 {
+		if v.percent == smallBalancePct {
+			// 金额非零但比例已截断，只标出起点，不人为增加弧长。
+			const angle = 150 * math.Pi / 180
+			c.dot(floatCenter+int(math.Round(floatArcRadius*math.Cos(angle))), floatCenter+int(math.Round(floatArcRadius*math.Sin(angle))), 1, floatAccent)
+		} else if sweep := 240 * barPercent(v.percent) / 100; sweep > 0 {
 			c.arc(floatCenter, floatCenter, floatArcRadius, 150, sweep, 3, floatAccent)
 		}
 	}
@@ -186,7 +189,7 @@ func (c *canvas) drawFloatHint(v floatView) {
 	c.number(rect{86, 54, 75, 25}, value, c.fitNumber(value, -14, 73), floatInk, right)
 	c.text(rect{164, 54, 125, 25}, v.speed.caption, 12, floatMuted, right)
 	c.text(rect{26, 80, 64, 25}, "剩余额度", 13, floatMuted, left)
-	c.number(rect{86, 80, 75, 25}, v.percent, c.fitNumber(v.percent, -14, 73), blueText, right)
+	c.number(rect{86, 80, 75, 25}, v.percent, c.fitNumber(v.percent, -14, 73), balanceLabelColor(v.percent), right)
 	c.number(rect{164, 80, 125, 25}, v.amount, c.fitNumber(v.amount, -12, 123), floatMuted, right)
 	c.text(rect{26, 106, 64, 25}, "缓存命中", 13, floatMuted, left)
 	c.number(rect{86, 106, 75, 25}, cache, -14, floatInk, right)

@@ -8,7 +8,6 @@ import (
 )
 
 const (
-	resetDialogWidth  = 408
 	resetDialogHeight = 282
 	resetIntro        = "重置当前额度？"
 	resetScope        = "将恢复当前 Key 的所有已设限额度，保留历史账单。"
@@ -18,22 +17,16 @@ const (
 	resetSummary      = 42
 )
 
-type ticketPart struct {
-	id     uintptr
-	bounds rect
-	label  string
-}
-
 var (
 	resetCallback = windows.NewCallback(resetDialogProc)
-	resetParts    = []ticketPart{
-		{resetSummary, rect{0, 0, resetDialogWidth, 206}, resetIntro},
+	resetParts    = []dialogPart{
+		{resetSummary, rect{0, 0, dialogWidth, 206}, resetIntro},
 		{resetCancel, rect{146, 222, 88, 36}, "取消"},
 		{resetUse, rect{246, 222, 138, 36}, "确认使用 1 张"},
 	}
 )
 
-func (a *desktop) ticketParts() ([]ticketPart, int) {
+func (a *desktop) ticketParts() ([]dialogPart, int) {
 	if a.vouchers.dialog {
 		return voucherParts, voucherDialogHeight
 	}
@@ -55,13 +48,9 @@ func (a *desktop) showResetDialog() bool {
 
 func (a *desktop) initResetDialog(h uintptr) bool {
 	a.tray.prompt = h
-	title := bankedTitle
-	if a.vouchers.dialog {
-		title = "使用代金券"
-	}
 	setText(h, title)
 	parts, height := a.ticketParts()
-	a.positionDialog(h, resetDialogWidth, height)
+	a.positionDialog(h, dialogWidth, height)
 	for _, part := range parts {
 		r := part.bounds
 		class, style, name := "BUTTON", wsTabStop|bsOwnerDraw, part.label
@@ -102,10 +91,7 @@ func resetDialogProc(h uintptr, m uint32, w, l uintptr) uintptr {
 		use, _, _ := closeGetItem.Call(h, resetUse)
 		switch w {
 		case 1: // IDOK
-			focus, _, _ := getFocus.Call()
-			if use != 0 && focus == use {
-				sendMessage.Call(use, 0xf5, 0, 0)
-			} else {
+			if !clickDialogFocus(h, resetUse, voucherPrev, voucherNext) {
 				endCloseDialog.Call(h, resetCancel)
 			}
 		case resetUse:
@@ -134,7 +120,7 @@ func resetDialogProc(h uintptr, m uint32, w, l uintptr) uintptr {
 		var ps paintStruct
 		dc, _, _ := beginPaint.Call(h, uintptr(unsafe.Pointer(&ps)))
 		_, height := a.ticketParts()
-		b := rect{0, 0, resetDialogWidth, height}
+		b := rect{0, 0, dialogWidth, height}
 		if c := a.newCanvas(b); c != nil {
 			c.box(b, 0, white)
 			c.commit(dc)
@@ -166,15 +152,12 @@ func (c *canvas) drawResetPart(index int, pressed, focused bool) {
 	part := parts[index]
 	b := part.bounds
 	if part.id != resetSummary {
-		style, focus := secondaryButton, blue
+		style := secondaryButton
 		if part.id == resetUse {
-			style, focus = primaryButton, white
+			style = primaryButton
 		}
 		disabled := c.vouchers.dialog && !c.vouchers.enabled(part.id)
-		c.button(b, white, style, buttonState{pressed: pressed, disabled: disabled}, part.label, "")
-		if focused {
-			c.focusMark(b, focus)
-		}
+		c.button(b, white, style, buttonState{pressed: pressed, focused: focused, disabled: disabled}, part.label, "")
 		return
 	}
 	c.box(b, 0, white)
@@ -182,7 +165,7 @@ func (c *canvas) drawResetPart(index int, pressed, focused bool) {
 		c.drawVoucherSummary()
 		return
 	}
-	c.text(rect{24, 14, 360, 38}, resetIntro, -21, ink, left)
+	c.dialogHeading(resetIntro, 360)
 	c.ticketShape(rect{24, 66, 360, 68}, 153, blue, white, white)
 	c.glint(52, 100, 14, white)
 	c.glint(63, 90, 5, white)

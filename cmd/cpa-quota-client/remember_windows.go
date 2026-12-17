@@ -60,8 +60,8 @@ const green = blue
 
 func (c *canvas) drawCloseRemember(checked, focused bool) {
 	b := rememberBounds
-	c.box(b, 0, backdrop)
-	tile := rect{b.x + 1, b.y + 7, 18, 18}
+	c.box(b, 0, white)
+	tile := rect{b.x + 1, b.y + (b.h-18)/2, 18, 18}
 	c.checkbox(tile, checked, focused)
 	label := body
 	if checked || focused {

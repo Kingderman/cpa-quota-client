@@ -69,12 +69,12 @@ func (a *desktop) selectUpdateSource(id int) {
 		return
 	}
 	if a.settingsIO.saveUpdateSource == nil || a.settingsIO.saveUpdateSource(string(next)) != nil {
-		a.update.text = "无法保存更新源，未切换。"
+		a.update.text, a.update.failed = "无法保存更新源，未切换。", true
 	} else {
 		a.slideSegment(id)
 		a.cancelStartupUpdate()
 		a.updateSource = next
-		a.update.text = ""
+		a.update.text, a.update.failed = "", false
 	}
 	if a.hwnd != 0 {
 		a.syncControls(idUpdateStatus, idCheckUpdate+1)
@@ -93,7 +93,7 @@ func (a *desktop) stepUpdateSource(id int, key uintptr) bool {
 
 // 版本和检查结果使用独立的原生读数，不占用未保存的设置或连接错误提示。
 func (a *desktop) updateCaption() (version, status string) {
-	version, status = "当前版本 v"+currentBuildVersion, "启动时检查新版并提醒。也可手动检查更新。"
+	version, status = "当前版本 "+versionLabel(currentBuildVersion), "启动时自动检查更新，也可手动检查。"
 	if currentBuildVersion == "" || currentBuildVersion == "dev" {
 		version, status = "开发版", "开发版不支持在线更新。"
 	}
@@ -106,6 +106,17 @@ func (a *desktop) updateCaption() (version, status string) {
 	return version, status
 }
 
+func (a *desktop) updateStatusColor() color {
+	switch {
+	case a.update.failed || a.updateSource.Label() == "":
+		return red
+	case a.updateBusy():
+		return blueText
+	default:
+		return body
+	}
+}
+
 func (c *canvas) drawUpdateStatus(b rect) {
 	version, status := c.updateCaption()
 	c.box(b, 0, white)
@@ -113,5 +124,5 @@ func (c *canvas) drawUpdateStatus(b rect) {
 	badge := rect{b.x, b.y + 6, w, 28}
 	c.badge(badge, version, pale, body)
 	note := rect{b.x + w + 14, b.y, b.w - w - 14, b.h}
-	c.write(note, status, 13, body, left, false, c.widthOf(status, 13, false) > note.w)
+	c.write(note, status, captionSize, c.updateStatusColor(), left, false, c.widthOf(status, captionSize, false) > note.w)
 }

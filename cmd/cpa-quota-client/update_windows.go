@@ -20,12 +20,14 @@ var errElevatedUpdate = errors.New("update requires a non-elevated process")
 type updateResult struct {
 	text   string
 	finish bool
+	failed bool
 	staged *stagedUpdate
 }
 
 type updateUI struct {
 	busy    bool
 	text    string
+	failed  bool
 	cancel  context.CancelFunc
 	inbox   *updateMailbox
 	startup startupUpdate
@@ -80,17 +82,17 @@ func (a *desktop) startUpdate() {
 	}
 	source, version, check := a.updateSource, currentBuildVersion, a.checkRelease
 	if source.Label() == "" {
-		a.update.text = "请重新选择更新源。"
+		a.update.text, a.update.failed = "请重新选择更新源。", true
 		a.refresh()
 		return
 	}
 	if _, err := clientupdate.ParseVersion(version); err != nil {
-		a.update.text = "开发版不支持自动更新。"
+		a.update.text, a.update.failed = "开发版不支持自动更新。", false
 		a.refresh()
 		return
 	}
 	if a.updateHasUnsavedSettings() {
-		a.update.text = "请先保存设置，然后检查更新。"
+		a.update.text, a.update.failed = "请先保存设置，然后检查更新。", false
 		a.refresh()
 		return
 	}
@@ -99,7 +101,7 @@ func (a *desktop) startUpdate() {
 		release, err := check(ctx, version, source)
 		switch {
 		case err != nil:
-			report(updateResult{text: userUpdateError(err, "检查更新失败，请稍后重试。"), finish: true})
+			report(updateResult{text: userUpdateError(err, "检查更新失败，请稍后重试。"), finish: true, failed: true})
 		case release == nil:
 			report(updateResult{text: "当前已是最新版。", finish: true})
 		default:
@@ -111,6 +113,7 @@ func (a *desktop) startUpdate() {
 func (a *desktop) runUpdate(text string, work func(context.Context, func(updateResult))) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	inbox := &updateMailbox{}
+	a.update.failed = false
 	a.update.busy, a.update.text, a.update.cancel, a.update.inbox = true, text, cancel, inbox
 	a.refresh()
 	hwnd := a.hwnd
@@ -118,14 +121,14 @@ func (a *desktop) runUpdate(text string, work func(context.Context, func(updateR
 }
 
 func stageUpdate(ctx context.Context, release *clientupdate.Release, report func(updateResult)) {
-	finish := func(text string) { report(updateResult{text: text, finish: true}) }
+	fail := func(text string) { report(updateResult{text: text, finish: true, failed: true}) }
 	report(updateResult{text: "正在下载并校验 " + release.Tag + "…"})
 	stage, err := createUpdateStage()
 	if err != nil {
 		if errors.Is(err, errElevatedUpdate) {
-			finish("请以普通用户身份运行后再更新。")
+			fail("请以普通用户身份运行后再更新。")
 		} else {
-			finish("无法写入程序目录，请手动更新。")
+			fail("无法写入程序目录，请手动更新。")
 		}
 		return
 	}
@@ -136,12 +139,12 @@ func stageUpdate(ctx context.Context, release *clientupdate.Release, report func
 	}
 	if err != nil {
 		cleanupStage(stage.dir)
-		finish(userUpdateError(err, "下载或校验失败，旧版未修改。"))
+		fail(userUpdateError(err, "下载或校验失败，旧版未修改。"))
 		return
 	}
 	if ctx.Err() != nil {
 		cleanupStage(stage.dir)
-		finish("更新超时，旧版未修改。")
+		fail("更新超时，旧版未修改。")
 		return
 	}
 	report(updateResult{text: "即将重启并安装 " + release.Tag + "…", finish: true, staged: stage})
@@ -165,7 +168,7 @@ func (a *desktop) collectUpdate() {
 		return
 	}
 	for _, r := range a.update.inbox.take(false) {
-		a.update.text = r.text
+		a.update.text, a.update.failed = r.text, r.failed
 		if r.finish {
 			a.update.busy = false
 			a.update.cancel()
@@ -180,13 +183,13 @@ func (a *desktop) collectUpdate() {
 		}
 		if a.tray.asking || a.banked.confirming || a.banked.writePending() || a.updateHasUnsavedSettings() {
 			cleanupStage(r.staged.dir)
-			a.update.text = "请先完成当前操作，再检查更新。"
+			a.update.text, a.update.failed = "请先完成当前操作，再检查更新。", false
 			a.refresh()
 			return
 		}
 		if err := launchUpdateHelper(*r.staged, a.following); err != nil {
 			cleanupStage(r.staged.dir)
-			a.update.text = "无法启动更新，旧版未修改。"
+			a.update.text, a.update.failed = "无法启动更新，旧版未修改。", true
 			a.refresh()
 			return
 		}

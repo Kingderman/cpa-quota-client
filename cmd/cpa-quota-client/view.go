@@ -20,6 +20,7 @@ const (
 	priceRows       = 6
 	panelUpgrade    = "此版本的服务端没有可显示的额度，请升级 CPA 额度插件。"
 	panelNoMonetary = "未设置金额额度"
+	smallBalancePct = "<0.1%"
 )
 
 type page int
@@ -82,9 +83,21 @@ func (p panelReading) displayed(amounts bool) ([]quotaclient.Row, string) {
 	if p.status != "" {
 		return nil, p.status
 	}
-	// An unlimited key's cumulative spending is the same in either mode.
-	if !amounts || len(p.rows) == 0 || p.metered() {
+	if len(p.rows) == 0 || p.metered() {
 		return p.rows, ""
+	}
+	if !amounts {
+		rows := p.rows
+		copied := false
+		for i := range rows {
+			if p.smallBalance(i) {
+				if !copied {
+					rows, copied = slices.Clone(rows), true
+				}
+				rows[i].Value = smallBalancePct
+			}
+		}
+		return rows, ""
 	}
 	if len(p.amountRows) != 0 {
 		return p.amountRows, ""
@@ -94,6 +107,15 @@ func (p panelReading) displayed(amounts bool) ([]quotaclient.Row, string) {
 		rows[i].Value = "—"
 	}
 	return rows, ""
+}
+
+// v2 金额比例向下截断到十分位。仅修正展示值，保留供进度条和字轮使用的原始快照。
+func (p panelReading) smallBalance(i int) bool {
+	if !p.monetaryPercent || i < 0 || i >= len(p.rows) || i >= len(p.amountRows) || p.rows[i].Value != "0.0%" {
+		return false
+	}
+	value := p.amountRows[i].Value
+	return strings.HasPrefix(value, "$") && strings.Trim(value[1:], "0.") != ""
 }
 
 func (p panelReading) metered() bool {

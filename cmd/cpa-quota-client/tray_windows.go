@@ -276,10 +276,10 @@ func (a *desktop) trayCommand(id int) {
 }
 
 func (a *desktop) revealMain() {
-	if a.tray.disposed || a.update.startup.prompting {
+	if a.tray.disposed {
 		return
 	}
-	if a.tray.asking || a.banked.confirming {
+	if a.tray.asking || a.banked.confirming || a.update.startup.prompting {
 		if a.tray.prompt != 0 {
 			setForegroundWindow.Call(a.tray.prompt)
 		}
@@ -303,7 +303,7 @@ func (a *desktop) setFloatVisible(on bool) {
 	}
 	if on {
 		if !a.showFloat() {
-			popup("暂时无法打开悬浮窗，请稍后重试。")
+			popup(floatNotice)
 			return
 		}
 		a.sample()
@@ -339,19 +339,17 @@ func (a *desktop) requestClose() {
 		return
 	}
 	if choice == closeToTray && !a.ensureTray() {
-		const reason = "暂时无法连接系统托盘，主窗口将继续显示。"
-		a.note(reason)
+		a.note(trayNotice.message)
 		if t.ask == nil {
-			popup(reason)
+			popup(trayNotice)
 		}
 		return
 	}
 	if t.rememberClose {
 		if err := a.saveCloseChoice(choice); err != nil {
-			const reason = "未能记住退出方式，本次仍按所选方式关闭。"
-			a.note(reason)
+			a.note(rememberNotice.message)
 			if t.ask == nil {
-				popup(reason)
+				popup(rememberNotice)
 			}
 			if t.disposed {
 				return

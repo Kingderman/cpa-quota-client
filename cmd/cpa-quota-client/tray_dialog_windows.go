@@ -24,9 +24,9 @@ const (
 	closeExit     closeChoice = 32
 	closeRemember closeChoice = 33
 	rememberLabel             = "记住我的选择"
-	closeWidth                = 408
-	closeHeight               = 250
-	closeStyle                = 0x80000000 | wsCaption | wsSysMenu | 0x02000000 | 0x80 // POPUP | CLIPCHILDREN | DS_MODALFRAME
+
+	closeHeight = 284
+	closeStyle  = 0x80000000 | wsCaption | wsSysMenu | 0x02000000 | 0x80 // POPUP | CLIPCHILDREN | DS_MODALFRAME
 )
 
 var (
@@ -36,16 +36,16 @@ var (
 	closeGetRect    = user32.NewProc("GetWindowRect")
 	closeCallback   = windows.NewCallback(closeProc)
 	closeBrushColor = gdi32.NewProc("SetDCBrushColor")
-	rememberBounds  = rect{22, 204, 154, 32}
+	rememberBounds  = rect{24, 224, 120, controlHeight}
 	closeButtons    = [...]struct {
 		id            closeChoice
 		bounds        rect
 		label, detail string
 	}{
-		{closeToTray, rect{18, 54, 372, 64}, "最小化到托盘", "程序继续运行，单击托盘图标可恢复主窗口。"},
-		{closeExit, rect{18, 128, 372, 64}, "完全退出", "关闭主窗口和悬浮窗，停止后台运行。"},
+		{closeToTray, rect{24, 62, 360, 68}, "最小化到托盘", "继续在后台运行，单击托盘图标可恢复。"},
+		{closeExit, rect{24, 140, 360, 68}, "完全退出", "关闭主窗口和悬浮窗，停止后台运行。"},
 		{closeRemember, rememberBounds, rememberLabel, ""},
-		{closeCancel, rect{306, 204, 84, 32}, "取消", ""},
+		{closeCancel, rect{296, 224, 88, controlHeight}, "取消", ""},
 	}
 )
 
@@ -98,8 +98,8 @@ func (a *desktop) positionDialog(h uintptr, width, height int) {
 
 func (a *desktop) initCloseDialog(h uintptr) bool {
 	a.tray.prompt = h
-	setText(h, "关闭"+title)
-	a.positionDialog(h, closeWidth, closeHeight)
+	setText(h, title)
+	a.positionDialog(h, dialogWidth, closeHeight)
 	for _, btn := range closeButtons {
 		r := btn.bounds
 		x, y := a.px(r.x), a.px(r.y)
@@ -144,10 +144,7 @@ func closeProc(h uintptr, m uint32, w, l uintptr) uintptr {
 	case wmCommand:
 		switch id := closeChoice(w & 0xffff); id {
 		case 1: // IDOK，键盘确认仅作用于当前焦点按钮。
-			focus, _, _ := getFocus.Call()
-			if focus != 0 {
-				sendMessage.Call(focus, 0x00f5, 0, 0) // BM_CLICK
-			}
+			clickDialogFocus(h, uintptr(closeToTray), uintptr(closeExit), uintptr(closeRemember), uintptr(closeCancel))
 		case closeToTray, closeExit, closeCancel:
 			if w>>16 == 0 {
 				if id != closeCancel {
@@ -161,8 +158,8 @@ func closeProc(h uintptr, m uint32, w, l uintptr) uintptr {
 		return 1
 	case 0x0138, 0x0135: // WM_CTLCOLORSTATIC / WM_CTLCOLORBTN
 		setTextColor.Call(w, body.bgr())
-		setBkColor.Call(w, backdrop.bgr())
-		closeBrushColor.Call(w, backdrop.bgr())
+		setBkColor.Call(w, white.bgr())
+		closeBrushColor.Call(w, white.bgr())
 		brush, _, _ := getStockObject.Call(18) // DC_BRUSH
 		return brush
 	case wmClose:
@@ -175,7 +172,7 @@ func closeProc(h uintptr, m uint32, w, l uintptr) uintptr {
 	case wmPaint:
 		var p paintStruct
 		dc, _, _ := beginPaint.Call(h, uintptr(unsafe.Pointer(&p)))
-		if c := a.newCanvas(rect{0, 0, closeWidth, closeHeight}); c != nil {
+		if c := a.newCanvas(rect{0, 0, dialogWidth, closeHeight}); c != nil {
 			c.drawCloseBackground()
 			c.commit(dc)
 		}
@@ -200,9 +197,23 @@ func closeProc(h uintptr, m uint32, w, l uintptr) uintptr {
 	return 0
 }
 
+// 仅转发给当前对话框中明确允许的按钮，避免焦点切换时误触其他窗口。
+func clickDialogFocus(h uintptr, ids ...uintptr) bool {
+	focus, _, _ := getFocus.Call()
+	if focus != 0 {
+		for _, id := range ids {
+			if item, _, _ := closeGetItem.Call(h, id); item == focus {
+				sendMessage.Call(item, 0x00f5, 0, 0) // BM_CLICK
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (c *canvas) drawCloseBackground() {
-	c.box(rect{0, 0, closeWidth, closeHeight}, 0, backdrop)
-	c.text(rect{22, 7, 365, 42}, "关闭额度助手", -18, ink, left)
+	c.box(rect{0, 0, dialogWidth, closeHeight}, 0, white)
+	c.dialogHeading("如何关闭额度助手？", 360)
 }
 
 func (c *canvas) drawCloseButton(index int, pressed, focused bool) {
@@ -211,14 +222,11 @@ func (c *canvas) drawCloseButton(index int, pressed, focused bool) {
 		return
 	} // 原生复选框使用独立绘制过程。
 	r := btn.bounds
-	c.box(r, 0, backdrop)
 	if btn.id == closeCancel {
-		c.button(r, backdrop, secondaryButton, buttonState{pressed: pressed}, btn.label, "")
-		if focused {
-			c.focusMark(r, blue)
-		}
+		c.button(r, white, secondaryButton, buttonState{pressed: pressed, focused: focused}, btn.label, "")
 		return
 	}
+	c.box(r, 0, white)
 	line, bg := border, white
 	if focused {
 		line = blue
@@ -227,7 +235,7 @@ func (c *canvas) drawCloseButton(index int, pressed, focused bool) {
 		bg = selectedFill
 	}
 	c.frame(r, controlRadius, line, bg)
-	x, y := r.x+29, r.y+32
+	x, y := r.x+32, r.y+r.h/2
 	if btn.id == closeToTray {
 		c.dot(x, y, 17, selectedFill)
 		c.icon("tray", x, y, blueText)
@@ -235,6 +243,6 @@ func (c *canvas) drawCloseButton(index int, pressed, focused bool) {
 		c.dot(x, y, 17, pale)
 		c.icon("power", x, y, ink)
 	}
-	c.text(rect{r.x + 58, r.y + 6, 284, 26}, btn.label, -15, ink, left)
-	c.text(rect{r.x + 58, r.y + 31, 310, 25}, btn.detail, 13, subtle, left)
+	c.text(rect{r.x + 62, r.y + 9, r.w - 76, 26}, btn.label, -15, ink, left)
+	c.text(rect{r.x + 62, r.y + 34, r.w - 76, 24}, btn.detail, captionSize, body, left)
 }

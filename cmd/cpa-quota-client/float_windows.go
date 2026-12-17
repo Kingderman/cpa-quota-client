@@ -45,6 +45,12 @@ func (a *desktop) floatVisible() bool { return a.float.hwnd != 0 && a.float.show
 func (a *desktop) floatSelect(s codexstats.Session) {
 	a.float.currentID, a.float.started = s.ID, s.StartedAt
 	a.syncFastMotion(time.Now())
+	// 小窗未固定会话时跟随浮窗。下一次采样可能完全相同，不能等它触发重绘。
+	if a.hwnd != 0 && a.mini() && a.listing() {
+		a.updateControl(idSessionPick)
+		a.updateControl(idSpeed)
+		a.updateControl(idCache)
+	}
 	a.refreshFloat()
 }
 
