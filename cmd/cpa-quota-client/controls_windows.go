@@ -61,6 +61,7 @@ const (
 	idQuery
 	idQuotaPercent
 	idQuotaAmount
+	idVoucher
 	idBankedRedeem
 	idSessionPick
 	idStats
@@ -102,6 +103,7 @@ var controls = func() [idEnd]control {
 		idQuery:          {overview, action, "查询额度", rect{690, 84, 122, controlHeight}},
 		idQuotaPercent:   {overview, action, "百分比", rect{179, 84, 85, controlHeight}},
 		idQuotaAmount:    {overview, action, "金额", rect{264, 84, 85, controlHeight}},
+		idVoucher:        {overview, action, "代金券", rect{478, 238, 132, controlHeight}},
 		idBankedRedeem:   {overview, action, bankedTitle, rect{622, 238, 190, controlHeight}},
 		idSync:           {prices, action, "同步价格", rect{688, 97, 130, controlHeight}},
 		idOrderNewest:    {prices, action, "最新优先", rect{226, 97, 90, controlHeight}},
@@ -200,6 +202,8 @@ func (a *desktop) shown(id int) bool {
 		return !a.fullList()
 	case id == idBankedRedeem:
 		return a.configured() && !a.fullList()
+	case id == idVoucher:
+		return a.configured() && !a.fullList() && (a.vouchers.status.Revision != "" || a.vouchers.message != "" || a.vouchers.notice != "" || a.banked.phase == voucherRedeem)
 	case id == idSessionExpand:
 		return a.listing() && len(a.sessions) > sessionRows
 	case id >= idStats && id <= idCache:
@@ -240,6 +244,8 @@ func (a *desktop) enabled(id int) bool {
 		return a.request.cancel == nil && !a.banked.writePending() && !a.banked.confirming
 	case idBankedRedeem:
 		return !a.quotaLoading() && !a.banked.pending() && !a.banked.confirming && a.banked.status.CanRedeem()
+	case idVoucher:
+		return !a.quotaLoading() && !a.banked.pending() && !a.banked.confirming && len(a.vouchers.status.Items) > 0
 	case idSync:
 		return a.request.cancel == nil
 	case idFilter, idOrderNewest, idOrderPriceAsc, idOrderPriceDesc:
@@ -300,6 +306,8 @@ func (a *desktop) label(id int) string {
 		return "查询中…"
 	case id == idBankedRedeem:
 		return a.bankedCaption()
+	case id == idVoucher:
+		return a.voucherCaption()
 	case id == idSync && a.pricesLoading():
 		return "同步中…"
 	case id >= idRemember && id <= idStartup:
@@ -418,7 +426,7 @@ func (a *desktop) syncControls(start, end int) {
 			// 隐藏控件仍能通过原生辅助功能读取名称。切页、末页、筛选和
 			// 空表不应留有不可见的旧读数。编辑框的草稿由页面切换单独管理。
 			if controls[id].kind == readout || id >= idPriceStar || isSessionRow(id) ||
-				(id >= idStats && id <= idCache) || id == idTrend || id == idSessionPick || id == idBankedStatus {
+				(id >= idStats && id <= idCache) || id == idTrend || id == idSessionPick || id == idBankedStatus || id == idVoucher {
 				setText(a.handles[id], "")
 			}
 			continue
@@ -530,7 +538,7 @@ func (a *desktop) intercept(m winMsg) bool {
 		a.keyboard = false
 		if a.motion != nil {
 			id := a.fromHandle(m.Window)
-			if id == idQuery || id == idQuotaPercent || id == idQuotaAmount || id == idBankedRedeem || id == idTrend || id == idRange20 || id == idRange60 {
+			if id == idQuery || id == idQuotaPercent || id == idQuotaAmount || id == idBankedRedeem || id == idVoucher || id == idTrend || id == idRange20 || id == idRange60 {
 				// 不将点击交给尚未落位的查询按钮或图表。
 				a.stopMetricMotion()
 				return true

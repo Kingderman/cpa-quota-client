@@ -85,6 +85,8 @@ func (c *canvas) drawControl(id int, pressed, focused bool) {
 		}
 	case id == idBankedRedeem:
 		c.drawResetButton(b, state)
+	case id == idVoucher:
+		c.drawVoucherButton(b, state)
 	case id == idPriceInfo:
 		c.drawPriceInfo()
 	case isPriceStar(id):
@@ -282,8 +284,13 @@ func (c *canvas) drawAccount() {
 	query := c.controlBounds(idQuery)
 	label, _, _ := c.balanceText()
 	c.text(rect{32, query.y, 140, query.h}, label, -16, ink, left)
-	if !c.reading.updated.IsZero() && !c.quotaLoading() && c.banked.phase != bankedRecheck {
-		c.text(rect{370, query.y, 302, query.h}, "上次查询  "+sampleTime(c.reading.updated), captionSize, subtle, right)
+	if msg, tone := c.voucherMessage(); msg != "" {
+		c.text(rect{359, query.y, 313, query.h}, msg, captionSize, tone, right)
+	} else if !c.reading.updated.IsZero() && !c.quotaLoading() && c.banked.phase != bankedRecheck {
+		if c.shown(idVoucher) && !c.enabled(idBankedRedeem) && !c.banked.confirming {
+			c.text(rect{360, query.y, 133, query.h}, c.bankedDetail(), 12, subtle, right)
+		}
+		c.text(rect{500, query.y, 172, query.h}, "上次查询  "+sampleTime(c.reading.updated), captionSize, subtle, right)
 	}
 	if !c.configured() && c.listing() {
 		c.box(rect{32, 290, 780, 1}, 0, pale)
@@ -295,15 +302,15 @@ func (c *canvas) drawAccount() {
 			x := 32
 			for _, pair := range [][2]string{{"总额度", c.reading.totalLimit}, {"已占用", c.reading.occupied}} {
 				c.text(rect{x, y, 49, 36}, pair[0], labelSize, body, left)
-				size := c.fitNumber(pair[1], -16, 158)
-				c.number(rect{x + 54, y, 160, 36}, pair[1], size, ink, left)
+				size := c.fitNumber(pair[1], -16, 144)
+				c.number(rect{x + 54, y, 146, 36}, pair[1], size, ink, left)
 				x += 54 + c.widthOf(pair[1], size, true) + 26
 			}
 		} else if c.reading.metered() {
 			c.text(rect{32, y, 440, 36}, "按量计费，显示已结算金额", labelSize, body, left)
 		}
 	}
-	if c.shown(idBankedRedeem) && (c.banked.notice != "" || !c.enabled(idBankedRedeem)) && !c.banked.confirming {
+	if !c.shown(idVoucher) && c.shown(idBankedRedeem) && (c.banked.notice != "" || !c.enabled(idBankedRedeem)) && !c.banked.confirming {
 		tone := subtle
 		if c.banked.notice != "" && c.banked.notice != "已重置额度" {
 			tone = red
@@ -329,7 +336,7 @@ func (c *canvas) drawQuota(b rect) {
 		c.accountMessage(b, "尚未连接服务", "填写 CPA 服务器地址和插件 Key 后即可查询额度", false)
 	case len(rows) == 0:
 		c.accountMessage(b, "尚未查询", "点击「查询额度」获取当前 Key 的余额和最近请求", false)
-	case c.reading.tiered():
+	case c.reading.tiered() && !(c.motion != nil && c.motion.reset != nil && c.motion.reset.showTotal):
 		for i, row := range rows {
 			c.drawQuotaRow(i, len(rows), row.Label, row.Value, b.y-controls[idQuota].bounds.y)
 		}
@@ -348,7 +355,7 @@ func (c *canvas) drawQuota(b rect) {
 		if pct != "" {
 			ratio := barPercent(pct)
 			tone := blue
-			if c.quotaPercentColor(0, ratio) == red {
+			if c.totalPercentColor(ratio) == red {
 				tone = red
 			}
 			if value != pct {
@@ -358,6 +365,8 @@ func (c *canvas) drawQuota(b rect) {
 				c.quotaNumber(rect{655, b.y + 20, 157, 40}, pct, c.fitNumber(pct, -22, 155), tone, right)
 			}
 			c.balanceBar(b, ratio, tone)
+		} else if c.motion != nil && c.motion.reset != nil && c.motion.reset.lightOnly {
+			c.balanceBar(b, 0, blue)
 		}
 	}
 }
@@ -473,6 +482,15 @@ func (c *canvas) drawQuotaValue(b rect, value string, size, fallbackSize int, to
 		size--
 	}
 	c.number(b, value, -size, tone, right)
+}
+
+func (c *canvas) totalPercentColor(pct float64) color {
+	for i, row := range c.reading.rows {
+		if row.Label == "总额度剩余" {
+			return c.quotaPercentColor(i, pct)
+		}
+	}
+	return quotaColor(pct)
 }
 
 func (c *canvas) quotaPercentColor(i int, pct float64) color {

@@ -58,6 +58,8 @@ func TestBankedResetFlow(t *testing.T) {
 			fmt.Fprintf(w, `{"quota_version":2,"limits":[{"period":"daily","limit_usd":"2.00","remaining_usd":"%s"}]}`, usd)
 		case base + "performance":
 			fmt.Fprint(w, `{"latest":null}`)
+		case base + "vouchers":
+			http.NotFound(w, r)
 		case base + "banked-resets":
 			queries.Add(1)
 			if auth == "Bearer "+newKey {

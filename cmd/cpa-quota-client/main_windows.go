@@ -38,6 +38,7 @@ type reply struct {
 	data        quotaclient.Result
 	items       []quotaclient.Price
 	performance *performanceReading
+	vouchers    *quotaclient.Vouchers
 	err         error
 }
 
@@ -87,8 +88,10 @@ type desktop struct {
 	request, performanceRequest         queryGate
 	startupQuota, startupPrices         queryGate
 	startupFetched, startupQuotaDetails bool
+	recheckOnResume                     bool
 	answers                             chan reply
 	banked                              bankedResetUI
+	vouchers                            voucherUI
 	reader                              *codexstats.Reader
 	sessionBoard
 	tray    trayState
@@ -475,7 +478,7 @@ func (a *desktop) command(id, code int) {
 	}
 	if a.motion != nil {
 		switch id {
-		case 1, idQuery, idBankedRedeem:
+		case 1, idQuery, idBankedRedeem, idVoucher:
 			// 收起中的曲线区域与查询按钮重叠，不让连续点击发起网络请求。
 			return
 		case 2, idHome:
@@ -550,6 +553,8 @@ func (a *desktop) command(id, code int) {
 		a.fetch()
 	case idBankedRedeem:
 		a.redeemBankedReset()
+	case idVoucher:
+		a.redeemVoucher()
 	case idQuotaPercent, idQuotaAmount:
 		next := id == idQuotaAmount
 		if next != a.quotaAmounts {
@@ -765,6 +770,7 @@ func (a *desktop) cancelRequests() {
 
 func (a *desktop) cancelQuotaDetails() {
 	a.cancelBankedResetRead()
+	a.vouchers.read.invalidate()
 	if a.performanceRequest.cancel != nil {
 		a.performanceRequest.invalidate()
 		a.reading.performance = performanceReading{}
@@ -772,6 +778,10 @@ func (a *desktop) cancelQuotaDetails() {
 }
 
 func (a *desktop) clearRemote() {
+	a.recheckOnResume = false
+	if a.banked.confirming && a.tray.prompt != 0 {
+		endCloseDialog.Call(a.tray.prompt, resetCancel)
+	}
 	a.clearFastStatus()
 	a.stopMetricMotion()
 	a.stopPriceMotion()
@@ -785,6 +795,7 @@ func (a *desktop) clearRemote() {
 	// 隐藏页的辅助功能名称也不能留下旧密钥对应的读数。
 	setText(a.handles[idQuota], "")
 	setText(a.handles[idBankedStatus], "")
+	setText(a.handles[idVoucher], "")
 	setText(a.handles[idPriceInfo], "")
 	for id := idPriceStar; id < idEnd; id++ {
 		setText(a.handles[id], "")
@@ -810,11 +821,13 @@ func (a *desktop) fetch() {
 	}
 	if a.page == overview {
 		delete(a.transitions, idQuota)
+		a.recheckOnResume = false
 		a.startupQuota.invalidate()
 		a.startupQuotaDetails = false
 		a.cancelQuotaDetails()
 		a.banked.status, a.banked.message = quotaclient.BankedResetStatus{}, ""
 		a.banked.notice = ""
+		a.vouchers.clear()
 		a.reading.performance = performanceReading{}
 	} else {
 		a.startupPrices.invalidate()
@@ -857,6 +870,13 @@ func (a *desktop) collect() {
 		select {
 		case r := <-a.answers:
 			// 每种查询只接收当前一轮的结果。启动查询可以跨页更新对应读数。
+			if r.vouchers != nil {
+				if a.vouchers.read.finish(r.id) {
+					a.vouchers.setStatus(*r.vouchers, r.err)
+					a.refresh()
+				}
+				continue
+			}
 			if r.performance != nil {
 				if a.performanceRequest.finish(r.id) {
 					a.reading.performance = *r.performance
@@ -906,6 +926,7 @@ func (a *desktop) applyRemoteReply(mode page, r reply) {
 			a.startupQuotaDetails = r.startup == refreshStartupQuota
 			a.fetchPerformance()
 			a.fetchBankedReset()
+			a.fetchVouchers()
 		}
 	}
 	a.refresh()
@@ -1001,6 +1022,7 @@ func (a *desktop) applyHostState(running bool) {
 			showWindow.Call(a.hwnd, swShowNoActivate)
 		}
 		a.sample()
+		a.recheckAfterHost()
 		return
 	}
 	// Explorer 尚未就绪时不把最后的入口也藏起来。
@@ -1009,7 +1031,9 @@ func (a *desktop) applyHostState(running bool) {
 	} else if a.tray.wanted {
 		showWindow.Call(a.hwnd, swShowNoActivate)
 	}
+	pending := a.remembered && (a.banked.writePending() || a.recheckOnResume)
 	a.clearRemote()
+	a.recheckOnResume = pending
 	if !a.remembered {
 		a.cfg.APIKey = ""
 	}
@@ -1020,4 +1044,18 @@ func (a *desktop) applyHostState(running bool) {
 	a.inspect = nil
 	a.changePage(overview, "")
 	a.refresh()
+}
+
+// 跟随模式会在隐藏时清空远端数据。恢复同一已记住的连接时，只核对
+// 未收完回执的操作。重用启动查询的取消规则，不重发兑换，也不播放成功动效。
+func (a *desktop) recheckAfterHost() {
+	if !a.recheckOnResume || !a.remembered || !a.configured() || a.tray.disposed {
+		return
+	}
+	if ctx, id, ok := a.startupQuota.begin(); ok {
+		a.recheckOnResume = false
+		a.vouchers.notice = "上次兑换结果待确认，请核对最新额度"
+		a.fetchRemote(ctx, id, overview, refreshStartupQuota)
+		a.refresh()
+	}
 }

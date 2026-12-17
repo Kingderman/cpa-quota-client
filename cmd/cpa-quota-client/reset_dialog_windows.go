@@ -18,36 +18,56 @@ const (
 	resetSummary      = 42
 )
 
+type ticketPart struct {
+	id     uintptr
+	bounds rect
+	label  string
+}
+
 var (
 	resetCallback = windows.NewCallback(resetDialogProc)
-	resetParts    = [...]struct {
-		id     uintptr
-		bounds rect
-		label  string
-	}{
+	resetParts    = []ticketPart{
 		{resetSummary, rect{0, 0, resetDialogWidth, 206}, resetIntro},
 		{resetCancel, rect{146, 222, 88, 36}, "取消"},
 		{resetUse, rect{246, 222, 138, 36}, "确认使用 1 张"},
 	}
 )
 
+func (a *desktop) ticketParts() ([]ticketPart, int) {
+	if a.vouchers.dialog {
+		return voucherParts, voucherDialogHeight
+	}
+	return resetParts, resetDialogHeight
+}
+
 func (a *desktop) showResetDialog() bool {
 	form := closeTemplate{style: closeStyle}
 	result, _, _ := showCloseDialog.Call(a.instance, uintptr(unsafe.Pointer(&form)), a.hwnd, resetCallback, 0)
 	if result == 0 || result == ^uintptr(0) {
-		a.banked.notice = "无法打开确认窗口"
+		if a.vouchers.dialog {
+			a.vouchers.notice, a.vouchers.success = "无法打开确认窗口", false
+		} else {
+			a.banked.notice = "无法打开确认窗口"
+		}
 	}
 	return result == resetUse
 }
 
 func (a *desktop) initResetDialog(h uintptr) bool {
 	a.tray.prompt = h
-	setText(h, bankedTitle)
-	a.positionDialog(h, resetDialogWidth, resetDialogHeight)
-	for _, part := range resetParts {
+	title := bankedTitle
+	if a.vouchers.dialog {
+		title = "使用代金券"
+	}
+	setText(h, title)
+	parts, height := a.ticketParts()
+	a.positionDialog(h, resetDialogWidth, height)
+	for _, part := range parts {
 		r := part.bounds
 		class, style, name := "BUTTON", wsTabStop|bsOwnerDraw, part.label
-		if part.id == resetSummary {
+		if part.id == resetSummary && a.vouchers.dialog {
+			class, style = "STATIC", ssOwnerDraw
+		} else if part.id == resetSummary {
 			class, style = "STATIC", ssOwnerDraw
 			n := a.banked.status.Remaining
 			name += fmt.Sprintf("当前有 %d 张重置卡，使用 1 张后剩余 %d 张。", n, n-1) + resetScope + resetPending
@@ -61,6 +81,9 @@ func (a *desktop) initResetDialog(h uintptr) bool {
 		if part.id == resetCancel {
 			setFocus.Call(child)
 		}
+	}
+	if a.vouchers.dialog {
+		a.vouchers.refreshDialog(h)
 	}
 	return true
 }
@@ -86,8 +109,13 @@ func resetDialogProc(h uintptr, m uint32, w, l uintptr) uintptr {
 				endCloseDialog.Call(h, resetCancel)
 			}
 		case resetUse:
-			if use != 0 && l == use {
+			if use != 0 && l == use && (!a.vouchers.dialog || a.vouchers.status.CanUse(a.vouchers.index)) {
 				endCloseDialog.Call(h, resetUse)
+			}
+		case voucherPrev, voucherNext:
+			button, _, _ := closeGetItem.Call(h, w)
+			if button != 0 && button == l && a.vouchers.dialog {
+				a.vouchers.step(h, w)
 			}
 		case resetCancel:
 			endCloseDialog.Call(h, resetCancel)
@@ -105,7 +133,8 @@ func resetDialogProc(h uintptr, m uint32, w, l uintptr) uintptr {
 	case wmPaint:
 		var ps paintStruct
 		dc, _, _ := beginPaint.Call(h, uintptr(unsafe.Pointer(&ps)))
-		b := rect{0, 0, resetDialogWidth, resetDialogHeight}
+		_, height := a.ticketParts()
+		b := rect{0, 0, resetDialogWidth, height}
 		if c := a.newCanvas(b); c != nil {
 			c.box(b, 0, white)
 			c.commit(dc)
@@ -117,7 +146,8 @@ func resetDialogProc(h uintptr, m uint32, w, l uintptr) uintptr {
 			return 0
 		}
 		item := *(**drawItem)(unsafe.Pointer(&l))
-		for i, part := range resetParts {
+		parts, _ := a.ticketParts()
+		for i, part := range parts {
 			if part.id != uintptr(item.ID) {
 				continue
 			}
@@ -132,20 +162,26 @@ func resetDialogProc(h uintptr, m uint32, w, l uintptr) uintptr {
 }
 
 func (c *canvas) drawResetPart(index int, pressed, focused bool) {
-	part := resetParts[index]
+	parts, _ := c.ticketParts()
+	part := parts[index]
 	b := part.bounds
 	if part.id != resetSummary {
 		style, focus := secondaryButton, blue
 		if part.id == resetUse {
 			style, focus = primaryButton, white
 		}
-		c.button(b, white, style, buttonState{pressed: pressed}, part.label, "")
+		disabled := c.vouchers.dialog && !c.vouchers.enabled(part.id)
+		c.button(b, white, style, buttonState{pressed: pressed, disabled: disabled}, part.label, "")
 		if focused {
 			c.focusMark(b, focus)
 		}
 		return
 	}
 	c.box(b, 0, white)
+	if c.vouchers.dialog {
+		c.drawVoucherSummary()
+		return
+	}
 	c.text(rect{24, 14, 360, 38}, resetIntro, -21, ink, left)
 	c.ticketShape(rect{24, 66, 360, 68}, 153, blue, white, white)
 	c.glint(52, 100, 14, white)

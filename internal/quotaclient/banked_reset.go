@@ -64,7 +64,7 @@ func RedeemBankedReset(ctx context.Context, serverURL, apiKey, revision string) 
 }
 
 func bankedReset(ctx context.Context, serverURL, apiKey, path, revision string) (BankedResetStatus, error) {
-	resp, err := requestResource(ctx, serverURL, apiKey, path, revision)
+	resp, err := requestResource(ctx, serverURL, apiKey, path, revision, "")
 	if err != nil {
 		return BankedResetStatus{}, err
 	}

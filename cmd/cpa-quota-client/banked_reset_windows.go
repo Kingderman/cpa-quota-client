@@ -23,16 +23,20 @@ const (
 	bankedIdle bankedPhase = iota
 	bankedRead
 	bankedRedeem
+	voucherRedeem
 	bankedRecheck
 )
 
 type bankedResetReply struct {
-	id       uint64
-	status   quotaclient.BankedResetStatus
-	err      error
-	quota    quotaclient.Result
-	quotaErr error
-	redeemed bool
+	id         uint64
+	status     quotaclient.BankedResetStatus
+	err        error
+	quota      quotaclient.Result
+	quotaErr   error
+	redeemed   bool
+	vouchers   quotaclient.Vouchers
+	voucherErr error
+	viaVoucher bool
 }
 
 // 状态仅由窗口消息线程持有。查询可以随页面取消，已提交的兑换在原连接上继续收取结果。
@@ -50,7 +54,7 @@ type bankedResetUI struct {
 func (b *bankedResetUI) pending() bool { return b.phase != bankedIdle }
 
 func (b *bankedResetUI) writePending() bool {
-	return b.phase == bankedRedeem || b.phase == bankedRecheck
+	return b.phase == bankedRedeem || b.phase == voucherRedeem || b.phase == bankedRecheck
 }
 
 func (a *desktop) cancelBankedResetRead() {
@@ -61,6 +65,7 @@ func (a *desktop) cancelBankedResetRead() {
 }
 
 func (a *desktop) clearBankedReset() {
+	a.vouchers.clear()
 	b := &a.banked
 	b.gate.invalidate()
 	b.phase = bankedIdle
@@ -121,6 +126,7 @@ func (a *desktop) redeemBankedReset() {
 		return
 	}
 	b.message, b.notice = "", ""
+	a.vouchers.clear()
 	a.startBankedReset(bankedRedeem, func(ctx context.Context, cfg quotaclient.Settings) bankedResetReply {
 		value, err := quotaclient.RedeemBankedReset(ctx, cfg.ServerURL, cfg.APIKey, status.Revision)
 		return bankedResetReply{status: value, err: err}
@@ -128,19 +134,33 @@ func (a *desktop) redeemBankedReset() {
 	a.refresh()
 }
 
-func (a *desktop) refreshAfterBankedReset(confirmed bool) {
+func (a *desktop) refreshAfterBankedReset(confirmed bool, voucher bool) {
 	a.startBankedReset(bankedRecheck, func(ctx context.Context, cfg quotaclient.Settings) bankedResetReply {
 		var result bankedResetReply
-		if confirmed {
-			result.redeemed = true
-			result.quota, result.quotaErr = quotaclient.Query(ctx, cfg.ServerURL, cfg.APIKey)
-			return result
+		result.redeemed, result.viaVoucher = confirmed, voucher
+		// 重置会改变可抵扣的已用金额，抵扣也会改变重置资格。写入只尝试一次，
+		// 成功使用写入回执，状态冲突或网络异常只重读当前 Key 的快照。
+		var resets, vouchers chan bankedResetReply
+		if !confirmed || voucher {
+			resets = make(chan bankedResetReply, 1)
+			go func() { resets <- queryBankedReset(ctx, cfg) }()
 		}
-		state := make(chan bankedResetReply, 1)
-		go func() { state <- queryBankedReset(ctx, cfg) }()
-		quota, quotaErr := quotaclient.Query(ctx, cfg.ServerURL, cfg.APIKey)
-		result = <-state
-		result.quota, result.quotaErr = quota, quotaErr
+		if !confirmed && voucher {
+			vouchers = make(chan bankedResetReply, 1)
+			go func() {
+				v, err := quotaclient.QueryVouchers(ctx, cfg.ServerURL, cfg.APIKey)
+				vouchers <- bankedResetReply{vouchers: v, voucherErr: err}
+			}()
+		}
+		result.quota, result.quotaErr = quotaclient.Query(ctx, cfg.ServerURL, cfg.APIKey)
+		if resets != nil {
+			r := <-resets
+			result.status, result.err = r.status, r.err
+		}
+		if vouchers != nil {
+			v := <-vouchers
+			result.vouchers, result.voucherErr = v.vouchers, v.voucherErr
+		}
 		return result
 	})
 }
@@ -165,10 +185,18 @@ func (a *desktop) collectBankedReset() {
 				} else {
 					b.notice = bankedRedeemNotice(result.err)
 				}
-				a.refreshAfterBankedReset(result.err == nil)
+				a.refreshAfterBankedReset(result.err == nil, false)
+				a.fetchVouchers()
+			case voucherRedeem:
+				a.vouchers.redeemNotice(result.vouchers, result.voucherErr)
+				a.vouchers.setStatus(result.vouchers, result.voucherErr)
+				a.refreshAfterBankedReset(result.voucherErr == nil, true)
 			case bankedRecheck:
 				if b.status.Revision == "" {
 					b.setStatus(result)
+				}
+				if result.viaVoucher && !result.redeemed {
+					a.vouchers.setStatus(result.vouchers, result.voucherErr)
 				}
 				before := a.reading
 				a.reading = quotaResultReading(result.quota, result.quotaErr)
@@ -176,7 +204,15 @@ func (a *desktop) collectBankedReset() {
 				a.refreshFloat()
 				// 仅在兑换明确成功且取得新快照后庆祝。冲突后核对到满额也不等于本次兑换成功。
 				if result.redeemed && result.quotaErr == nil && a.reading.status == "" {
-					a.celebrateReset(before)
+					if result.viaVoucher {
+						a.celebrateVoucher(before)
+					} else {
+						a.celebrateReset(before)
+					}
+				}
+				if result.quotaErr != nil && result.viaVoucher && result.redeemed {
+					a.vouchers.notice = "已用券，额度刷新失败"
+					a.vouchers.success = false
 				}
 				if result.quotaErr != nil && b.notice == "已重置额度" {
 					b.notice = "已重置，额度刷新失败"

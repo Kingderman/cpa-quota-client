@@ -39,7 +39,7 @@ func (a *desktop) updateTip(id int, text string) {
 		if !a.quotaLoading() && !a.reading.updated.IsZero() {
 			text += "  ·  上次查询 " + sampleTime(a.reading.updated)
 		}
-	case idFloat, idMore, idSessionPrev, idSessionNext:
+	case idFloat, idMore, idSessionPrev, idSessionNext, idVoucher, idBankedRedeem:
 	default:
 		return
 	}
