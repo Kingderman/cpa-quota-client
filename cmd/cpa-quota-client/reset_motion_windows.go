@@ -18,16 +18,32 @@ type resetEffect struct {
 	track           rect
 	from, to        float64
 	sweep, tiny     bool
+	lightOnly       bool // 累计花费没有额度进度，沿空白处播放星光。
+	showTotal       bool // 多周期账号用券时短暂显示受影响的总额度。
 	amount, percent *resetReel
 }
 
 func (a *desktop) celebrateReset(before panelReading) {
+	a.celebrateCredit(before, false)
+}
+
+func (a *desktop) celebrateVoucher(before panelReading) {
+	a.celebrateCredit(before, true)
+}
+
+func (a *desktop) celebrateCredit(before panelReading, voucher bool) {
 	if !a.shown(idBankedStatus) || !a.panelVisible() || a.tray.hidden || a.tray.disposed || !a.animateUI() {
 		return
 	}
 	a.stopMetricMotion()
 	a.stopUI()
-	if m := a.newResetCelebration(before); m != nil {
+	var m *metricMotion
+	if voucher {
+		m = a.newVoucherCelebration(before)
+	} else {
+		m = a.newResetCelebration(before)
+	}
+	if m != nil {
 		a.playOverview(m)
 	}
 }
@@ -41,9 +57,14 @@ func (a *desktop) newResetMotion(before panelReading) *metricMotion {
 	if !a.reading.totalOnly() || next == "" {
 		return nil
 	}
-	bar := balanceTrack(a.controlBounds(idQuota))
-	r := &resetEffect{track: bar, from: barPercent(old), to: barPercent(next)}
+	r := &resetEffect{from: barPercent(old), to: barPercent(next)}
 	r.sweep = before.totalOnly() && old != "" && r.to > r.from
+	return a.newCreditMotion(r)
+}
+
+func (a *desktop) newCreditMotion(r *resetEffect) *metricMotion {
+	bar := balanceTrack(a.controlBounds(idQuota))
+	r.track = bar
 	// 轨道位图只留回弹余量。爆发时额外的星光直接叠在额度控件的留白上。
 	area := rect{bar.x, bar.y - 5, bar.w, bar.h + 10}
 	m := &metricMotion{entrance: area, frame: a.newCanvas(area), detail: a.newCanvas(area), duration: resetDuration, reset: r}
@@ -51,9 +72,11 @@ func (a *desktop) newResetMotion(before panelReading) *metricMotion {
 		m.close()
 		return nil
 	}
-	r.tiny = r.to == 0 && m.detail.quotaPercentColor(0, 0) != red
+	r.tiny = r.to == 0 && m.detail.totalPercentColor(0) != red
 	m.detail.box(area, 0, white)
-	m.detail.drawBalanceTrack(bar, trackState{pct: r.to, tiny: r.tiny})
+	if !r.lightOnly {
+		m.detail.drawBalanceTrack(bar, trackState{pct: r.to, tiny: r.tiny})
+	}
 	if !m.render(0) {
 		m.close()
 		return nil
@@ -117,7 +140,15 @@ func (r *resetEffect) render(c, base *canvas, area rect, p float64) bool {
 	}
 	s := r.state(p)
 	c.box(area, 0, white)
-	c.drawBalanceTrack(r.track, s)
+	if !r.lightOnly {
+		c.drawBalanceTrack(r.track, s)
+	} else {
+		// 这里只画一束短暂的蓝色光尾，不为无限额账号虚构余额比例。
+		l := c.resetLights(r.track, 0)
+		x := max(14., s.pct*l.width/100-19)
+		l.glow(x, 0, 100, 11, s.power*.88, blue, false)
+		l.ray(x, 0, -min(130., x), 0, 2, s.power, blue)
+	}
 	if charge := p * float64(resetDuration) / float64(resetContact); r.to > 0 && charge > 0 && charge < 1 {
 		// 根据起点选择来光方向，主星经过轨道中点时不换向。
 		from := r.from

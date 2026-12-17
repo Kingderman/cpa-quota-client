@@ -12,11 +12,45 @@ const reelStops = 16
 
 type resetReel struct {
 	from, to string
+	reverse  bool
 	frames   [reelStops + 1]string
 	times    [reelStops + 1]float64
 	wheels   []reelWheel
 	glyph    [128]reelGlyph
 	height   int
+}
+
+// 复用重置卡的同一条时间线。额度提升后即便百分比保持 100%，
+// 金额仍独立滚动。按量计费的字轮反向播放，可跨越整数位数减少的边界。
+func (a *desktop) newVoucherCelebration(before panelReading) *metricMotion {
+	if !a.shown(idBankedStatus) {
+		return nil
+	}
+	amount, pct := before.totalBalance()
+	next, ratio := a.reading.totalBalance()
+	r := &resetEffect{from: barPercent(pct), to: barPercent(ratio), showTotal: a.reading.tiered()}
+	r.sweep = pct != "" && r.to > r.from
+	if before.metered() && a.reading.metered() {
+		amount, next = before.rows[0].Value, a.reading.rows[0].Value
+		r.lightOnly, r.sweep, r.to = true, true, 100
+	} else if ratio == "" || next == "" {
+		return nil
+	}
+	m := a.newCreditMotion(r)
+	if m == nil {
+		return nil
+	}
+	m.duration = resetPlayback
+	if r.lightOnly {
+		if reel := m.detail.newReel(next, amount, -52, 610, 71); reel != nil {
+			reel.from, reel.to, reel.reverse = amount, next, true
+			r.amount = reel
+		}
+	} else {
+		r.amount = m.detail.newReel(amount, next, -52, 610, 71)
+		r.percent = m.detail.newReel(pct, ratio, -22, 155, 40)
+	}
+	return m
 }
 
 type reelWheel struct {
@@ -186,6 +220,9 @@ func (c *canvas) quotaNumber(b rect, text string, size int, tone color, align in
 				return
 			}
 			if run < 1.16 {
+				if r.reverse {
+					run = 1.16 - run
+				}
 				r.draw(c, b, tone, run, align)
 				return
 			}

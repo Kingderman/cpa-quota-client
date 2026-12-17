@@ -87,7 +87,7 @@ func TestHiddenWindowFlow(t *testing.T) {
 				rows[i] = fmt.Sprintf(`{"model":"model-%02d","currency":"USD","input_micro":1234567,"output_micro":2000000,"cache_read_micro":1,"cache_creation_micro":0}`, i)
 			}
 			fmt.Fprintf(w, `{"items":[%s]}`, strings.Join(rows, ","))
-		case base + "banked-resets":
+		case base + "banked-resets", base + "vouchers":
 			w.WriteHeader(http.StatusNotFound)
 		default:
 			t.Error("意外请求")

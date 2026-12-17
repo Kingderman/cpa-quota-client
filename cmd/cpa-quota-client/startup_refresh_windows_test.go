@@ -125,6 +125,8 @@ func TestStartupRefreshSavedConnection(t *testing.T) {
 			fmt.Fprint(w, `{"latest":{"output_tokens":1280,"generation_ms":12500,"ttft_ms":680}}`)
 		case base + "banked-resets":
 			fmt.Fprint(w, `{"remaining":3,"eligible":true,"has_usage":true,"revision":"60a47de31c221603d99feaa1e084bcaf"}`)
+		case base + "vouchers":
+			fmt.Fprint(w, `{"revision":"60a47de31c221603d99feaa1e084bcaf","eligible":true,"mode":"increase_limit","spent_micro_usd":13200000,"quota_micro_usd":50000000,"items":[]}`)
 		default:
 			t.Errorf("unexpected request at startup: %s", r.URL.Path)
 			http.NotFound(w, r)
@@ -159,14 +161,14 @@ func TestStartupRefreshSavedConnection(t *testing.T) {
 		a.collect()
 		a.cancelRequests() // Navigation must not drop the subsequent read-only requests.
 		a.collectBankedReset()
-		if !a.pricesLoading() && !a.quotaLoading() && !a.banked.pending() && a.performanceRequest.cancel == nil {
+		if !a.pricesLoading() && !a.quotaLoading() && !a.banked.pending() && a.performanceRequest.cancel == nil && a.vouchers.read.cancel == nil {
 			break
 		}
 		time.Sleep(time.Millisecond)
 	}
 	a.fetchStartup()
 	amount, pct := a.reading.totalBalance()
-	if requests.Load() != 4 || a.startupQuota.id != 1 || a.startupPrices.id != 1 ||
+	if requests.Load() != 5 || a.vouchers.status.Revision == "" || a.startupQuota.id != 1 || a.startupPrices.id != 1 ||
 		amount != "$36.80" || pct != "73.6%" || a.banked.status.Remaining != 3 ||
 		a.reading.performance.status != "" || a.reading.performance.description() == "" ||
 		len(a.catalog.items) != 1 || a.catalog.items[0].Model != "startup-price" || a.page != prices {

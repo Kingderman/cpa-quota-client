@@ -286,6 +286,7 @@ func (a *desktop) revealMain() {
 		return
 	}
 	a.tray.hidden = false
+	a.recheckAfterHost()
 	a.refresh()
 	showWindow.Call(a.hwnd, swRestore)
 	setForegroundWindow.Call(a.hwnd)

@@ -125,10 +125,10 @@ func dialDirect(ctx context.Context, network, address string) (net.Conn, error) 
 
 // getResource 只接受客户端内置的资源路径。调用方检查各自的状态码、限制响应大小并关闭 Body。
 func getResource(ctx context.Context, serverURL, apiKey, path string) (*http.Response, error) {
-	return requestResource(ctx, serverURL, apiKey, path, "")
+	return requestResource(ctx, serverURL, apiKey, path, "", "")
 }
 
-func requestResource(ctx context.Context, serverURL, apiKey, path, resetRevision string) (*http.Response, error) {
+func requestResource(ctx context.Context, serverURL, apiKey, path, revision, voucherID string) (*http.Response, error) {
 	u, err := normalizeBase(serverURL)
 	if err != nil {
 		return nil, err
@@ -155,11 +155,19 @@ func requestResource(ctx context.Context, serverURL, apiKey, path, resetRevision
 	case fastStatusPath:
 		req.Header.Set("X-CPA-Fast-Receipt", fastReceiptMode)
 	case bankedResetRedeemPath:
-		if !bankedResetRevision.MatchString(resetRevision) {
+		if !bankedResetRevision.MatchString(revision) {
 			return nil, errBankedResetRevision
 		}
 		req.Header.Set("X-CPA-Reset-Action", "redeem")
-		req.Header.Set("X-CPA-Reset-Revision", resetRevision)
+		req.Header.Set("X-CPA-Reset-Revision", revision)
+		client = bankedResetRedeemClient
+	case voucherRedeemPath:
+		if !bankedResetRevision.MatchString(revision) || !bankedResetRevision.MatchString(voucherID) {
+			return nil, errVoucherReply
+		}
+		req.Header.Set("X-CPA-Voucher-Action", "redeem")
+		req.Header.Set("X-CPA-Voucher-ID", voucherID)
+		req.Header.Set("X-CPA-Voucher-Revision", revision)
 		client = bankedResetRedeemClient
 	}
 	resp, err := client.Do(req)
@@ -174,6 +182,9 @@ func requestResource(ctx context.Context, serverURL, apiKey, path, resetRevision
 		resp.Body.Close()
 		if path == bankedResetPath || path == bankedResetRedeemPath {
 			return nil, ErrBankedResetUnauthorized
+		}
+		if path == voucherPath || path == voucherRedeemPath {
+			return nil, ErrVoucherUnauthorized
 		}
 		return nil, fmt.Errorf("服务器拒绝了此密钥（HTTP %d），请检查密钥和服务器地址", resp.StatusCode)
 	}
