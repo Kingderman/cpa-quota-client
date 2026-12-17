@@ -17,7 +17,9 @@
 | 用途 | 规则 | 源码 |
 | --- | --- | --- |
 | 颜色与尺寸 | 白底，主字 `#1A1C1F`、正文 `#5D5D5D`、辅助字 `#707070`、强调蓝 `#0169CC`。中性灰用于悬停和分隔，红色用于异常或余额告警 | [design_windows.go](../cmd/cpa-quota-client/design_windows.go) |
-| 操作与表单 | 黑底主按钮、描边次按钮、轻量图标按钮。开关表示开或关，复选框表示单独勾选的选项。键盘焦点有独立标记 | [design_windows.go](../cmd/cpa-quota-client/design_windows.go) |
+| 操作与表单 | 黑底主按钮、描边次按钮、轻量图标按钮。开关表示开或关，复选框表示单独勾选的选项。胶囊按钮聚焦时，主按钮有内嵌白环，次按钮使用蓝色描边 | [design_windows.go](../cmd/cpa-quota-client/design_windows.go) |
+| 确认窗口 | 宽 408，左右留白 24，标题 21 加粗，按钮高 36。更新、重置和[代金券](images/voucher-confirm.png)默认聚焦取消或暂不更新。[退出](images/close-remember.png)默认聚焦最小化到托盘 | [tray_dialog_windows.go](../cmd/cpa-quota-client/tray_dialog_windows.go) · [voucher_dialog_windows.go](../cmd/cpa-quota-client/voucher_dialog_windows.go) |
+| 更新与通知 | [更新确认](images/update-confirm.png)用蓝色星光卡展示版本变化。普通通知配蓝色信息图标，异常用红色警告。恢复路径和下载地址使用可滚动、可复制的只读编辑框。图形资源或对话框创建失败时保留系统提示 | [notice_dialog_windows.go](../cmd/cpa-quota-client/notice_dialog_windows.go) · [update_summary_windows.go](../cmd/cpa-quota-client/update_summary_windows.go) |
 | 互斥选项 | 同组等宽，高 36 个逻辑像素。浅灰底配白色滑块，加粗标明当前选择。8 组选项共用绘图与状态读取 | [segments_windows.go](../cmd/cpa-quota-client/segments_windows.go) |
 | 图标 | 27 个矢量符号以中心定位。点击范围由外层按钮决定。展开和收起方向相反，刷新只用于重新查询或同步 | [icons_windows.go](../cmd/cpa-quota-client/icons_windows.go) |
 | 原生交互 | 每个按钮有可访问名称，常用图标提供悬停提示。主导航方向键移动焦点，按回车确认切页，避免误丢设置草稿 | [controls_windows.go](../cmd/cpa-quota-client/controls_windows.go) · [tooltip_windows.go](../cmd/cpa-quota-client/tooltip_windows.go) |
@@ -38,10 +40,12 @@
 $previous = $env:CPA_UI_PREVIEW_DIR
 try {
     $env:CPA_UI_PREVIEW_DIR = Join-Path (Get-Location) 'build\ui-preview'
-    go test -count=1 -run 'TestDesignSystem|TestSegmentKeys|TestCompactLayout|TestAccountOverview|TestResetDialog|TestOverviewSessionScope' ./cmd/cpa-quota-client
+    go test -count=1 -run 'TestDesignSystem|TestSegmentKeys|TestCompactLayout|TestAccountOverview|TestResetDialog|TestOverviewSessionScope|TestDesktopPreviews|TestUpdateDialogLayout|TestVoucherDialog' ./cmd/cpa-quota-client
 } finally {
     $env:CPA_UI_PREVIEW_DIR = $previous
 }
 ```
 
 在 `build/ui-preview` 核对 `mini-144.png`、`account-120.png`、`account-board-120.png`、`confirm-3-120.png` 和 `ui-kit-144.png`。分别对应[小窗](images/compact.png)、[概览](images/overview.png)、[全部会话](images/multiple.png)、[重置确认](images/reset-confirm.png)和[组件样张](images/ui-kit.png)。修改交互时也要运行[原生窗口测试](client-quota.md#在本机验证界面)。
+
+核对 `update-144.png`、`update-domestic-144.png`、`update-long-144.png`，检查两个来源和最长四段版本号。版本号仅用于演示。其他弹窗使用 `notice-*.png`、`close-*.png`、`voucher-confirm-*.png`。预览里的原生输入框使用示例文本，复制和只读行为在隐藏窗口中验证。

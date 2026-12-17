@@ -42,7 +42,7 @@ func (c *canvas) drawPage() {
 			}
 		}
 		if c.hint != "" {
-			c.text(rect{32, 548, 780, 18}, c.hint, captionSize, blueText, left)
+			c.text(rect{32, 548, 780, 18}, c.hint, captionSize, c.hintColor(), left)
 		}
 	case prices:
 		c.drawPrices()
@@ -96,11 +96,13 @@ func (c *canvas) drawControl(id int, pressed, focused bool) {
 	case id >= idRemember && id <= idStartup:
 		c.drawToggle(id, b, hot || pressed)
 	default:
+		state.focused = focused
 		c.actionButton(id, b, state)
+		return
 	}
 	if focused {
 		accent := blue
-		if id == idSave || id == idQuery && b.w > controlHeight || id == idSync || id == idBankedRedeem {
+		if id == idBankedRedeem {
 			accent = white
 		}
 		c.focusMark(b, accent)
@@ -353,15 +355,13 @@ func (c *canvas) drawQuota(b rect) {
 		size := c.fitNumber(value, -52, 610)
 		c.quotaNumber(rect{30, b.y, 618, 71}, value, size, ink, left)
 		if pct != "" {
-			ratio := barPercent(pct)
+			_, raw := c.reading.totalBalance()
+			ratio := barPercent(raw)
 			tone := blue
 			if c.totalPercentColor(ratio) == red {
 				tone = red
 			}
 			if value != pct {
-				if ratio == 0 && tone != red {
-					pct = "<0.1%"
-				}
 				c.quotaNumber(rect{655, b.y + 20, 157, 40}, pct, c.fitNumber(pct, -22, 155), tone, right)
 			}
 			c.balanceBar(b, ratio, tone)
@@ -494,12 +494,8 @@ func (c *canvas) totalPercentColor(pct float64) color {
 }
 
 func (c *canvas) quotaPercentColor(i int, pct float64) color {
-	// A positive v2 balance may truncate to 0.0%; don't color it as exhausted.
-	if pct == 0 && c.reading.monetaryPercent && i < len(c.reading.amountRows) {
-		value := c.reading.amountRows[i].Value
-		if strings.HasPrefix(value, "$") && strings.Trim(value[1:], "0.") != "" {
-			return ink
-		}
+	if pct == 0 && c.reading.smallBalance(i) {
+		return ink
 	}
 	return quotaColor(pct)
 }
@@ -509,6 +505,17 @@ func quotaColor(p float64) color {
 		return red
 	}
 	return ink
+}
+
+// 小窗和悬浮提示中的总余额与概览共用低余额阈值。未知比例不显示告警。
+func balanceLabelColor(value string) color {
+	if value == "" || value == "—" {
+		return subtle
+	}
+	if value != smallBalancePct && quotaColor(barPercent(value)) == red {
+		return red
+	}
+	return blueText
 }
 
 func (c *canvas) bar(b rect, percent float64, fill color) {
@@ -524,11 +531,13 @@ func (c *canvas) bar(b rect, percent float64, fill color) {
 
 func (c *canvas) empty(y int, title, detail string, warning bool) {
 	c.dot(250, y, 26, backdrop)
+	tone := ink
 	if warning {
+		tone = red
 		c.icon("warning", 250, y, red)
 	} else {
-		c.symbol("wallet", 250, y, body, backdrop)
+		c.symbol("tag", 250, y, body, backdrop)
 	}
-	c.text(rect{306, y - 30, 473, 28}, title, -17, ink, left)
-	c.write(rect{306, y + 6, 474, 50}, detail, 14, subtle, left, false, true)
+	c.text(rect{306, y - 30, 473, 28}, title, -titleSize, tone, left)
+	c.write(rect{306, y + 6, 474, 50}, detail, labelSize, body, left, false, true)
 }

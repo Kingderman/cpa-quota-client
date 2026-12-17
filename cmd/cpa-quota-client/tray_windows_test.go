@@ -142,7 +142,7 @@ func TestHiddenCloseDialog(t *testing.T) {
 			}
 			box, _, _ := closeGetItem.Call(h, uintptr(closeRemember))
 			state, _, _ := sendMessage.Call(box, 0xf0, 0, 0)
-			if box == 0 || state != 0 || readText(box, 64) != rememberLabel {
+			if readText(h, 64) != title || box == 0 || state != 0 || readText(box, 64) != rememberLabel {
 				badCheck = true
 			}
 			for i := 0; i < clicks; i++ {

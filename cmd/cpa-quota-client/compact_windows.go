@@ -136,7 +136,7 @@ func (a *desktop) overviewMenu(id int) {
 		}
 	} else {
 		if !a.reading.updated.IsZero() {
-			_, pct := a.reading.totalBalance()
+			_, pct := a.reading.displayTotalBalance()
 			if pct != "" {
 				add(0, "剩余额度  "+pct, 1)
 			}
@@ -205,7 +205,7 @@ func (a *desktop) overviewMenu(id int) {
 func (c *canvas) miniPage() {
 	c.box(rect{0, 0, miniWidth, miniHeight}, 0, white)
 	if c.hint != "" {
-		c.text(rect{20, 122, 308, 20}, c.hint, captionSize, blueText, left)
+		c.text(rect{20, 122, 308, 20}, c.hint, captionSize, c.hintColor(), left)
 	} else {
 		c.box(rect{20, 132, 308, 1}, 0, pale)
 	}
@@ -269,6 +269,11 @@ func (p panelReading) totalBalance() (amount, percent string) {
 	return
 }
 
+func (p panelReading) displayTotalBalance() (amount, percent string) {
+	p.rows, _ = p.displayed(false)
+	return p.totalBalance()
+}
+
 func (a *desktop) balanceText() (title, value, extra string) {
 	title = "剩余额度"
 	switch {
@@ -283,7 +288,7 @@ func (a *desktop) balanceText() (title, value, extra string) {
 	case a.reading.metered():
 		return "累计花费", a.reading.rows[0].Value, ""
 	}
-	amount, pct := a.reading.totalBalance()
+	amount, pct := a.reading.displayTotalBalance()
 	if amount != "" {
 		return title, amount, pct
 	}
@@ -325,8 +330,18 @@ func (c *canvas) miniMetric(id int, b rect, hot bool) {
 func (c *canvas) miniQuota(b rect) {
 	c.box(b, 0, white)
 	label, value, extra := c.balanceText()
-	if value == "" && c.reading.status != "" {
-		c.write(rect{20, b.y + 3, b.w - 16, b.h - 4}, extra, captionSize, body, left, false, true)
+	if value == "" && c.reading.status != "" && !c.quotaLoading() && c.banked.phase != bankedRecheck {
+		tone := body
+		if c.reading.status != panelNoMonetary {
+			tone = red
+		}
+		note := rect{20, b.y, b.w - 16, b.h}
+		wrap := c.widthOf(extra, captionSize, false) > note.w
+		if wrap {
+			note.y += 3
+			note.h -= 3
+		}
+		c.write(note, extra, captionSize, tone, left, false, wrap)
 		return
 	}
 	c.text(rect{20, b.y, 72, b.h}, label, labelSize, body, left)
@@ -342,7 +357,7 @@ func (c *canvas) miniQuota(b rect) {
 	if extra != "" && c.hover == idQuery {
 		r.w -= c.widthOf(value, size, true) + 12
 		if c.widthOf(extra, labelSize, true) <= r.w {
-			c.number(r, extra, labelSize, blueText, right)
+			c.number(r, extra, labelSize, balanceLabelColor(extra), right)
 		}
 	}
 }

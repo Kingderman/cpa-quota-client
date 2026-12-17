@@ -166,6 +166,12 @@ func TestFloatQuotaArc(t *testing.T) {
 	unknown := dial()
 	setAccount(a, 0)
 	empty := dial()
+	tiny := accountResult(0)
+	tiny.Limits[0].RemainingUSD = "0.000001"
+	a.reading = quotaResultReading(tiny, nil)
+	if bytes.Equal(empty.Pix, dial().Pix) {
+		t.Fatal("极小的正余额与零余额应能区分")
+	}
 	setAccount(a, 5000)
 	full := dial()
 	if bytes.Equal(unknown.Pix, empty.Pix) || bytes.Equal(empty.Pix, full.Pix) {

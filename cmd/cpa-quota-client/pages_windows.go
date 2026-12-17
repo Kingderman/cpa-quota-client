@@ -180,7 +180,7 @@ func (c *canvas) drawSettings() {
 	c.box(rect{460, 324, 333, 1}, 0, pale)
 	c.text(rect{460, 328, 333, 28}, "默认退出方式", -14, ink, left)
 	c.box(rect{26, 505, 792, 1}, 0, border)
-	c.write(rect{30, 448, 530, 50}, c.hint, labelSize, body, left, false, true)
+	c.write(rect{30, 448, 530, 50}, c.hint, labelSize, c.hintColor(), left, false, true)
 	c.text(rect{414, 523, 46, 36}, "更新源", -13, body, right)
 }
 

@@ -6,6 +6,7 @@ import (
 	"image"
 	imgcolor "image/color"
 	"image/draw"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -89,21 +90,9 @@ func TestVoucherDialogAndAnimation(t *testing.T) {
 				animation.addFrame(voucherFrame(t, a))
 				animation.Delay[0] = 95
 			}
-			a.vouchers.dialog = true
-			b := rect{0, 0, resetDialogWidth, voucherDialogHeight}
-			c := a.newCanvas(b)
-			if c == nil {
-				t.Fatal("未能绘制确认框")
+			if metered || name == "increase" {
+				a.checkVoucherDialog(t, dir, name)
 			}
-			c.box(b, 0, white)
-			for i := range voucherParts {
-				c.drawResetPart(i, false, false)
-			}
-			if dir != "" && (metered || name == "increase") {
-				a.savePreview(t, dir, "voucher-confirm-"+name, previewImage(c))
-			}
-			c.close()
-			a.vouchers.dialog = false
 			if metered && !strings.Contains(a.vouchers.ticket().detail, "$6.80") {
 				t.Fatal("没有保留未抵扣部分")
 			}
@@ -135,8 +124,8 @@ func TestVoucherDialogAndAnimation(t *testing.T) {
 			if name == "full" && m.reset.percent != nil {
 				t.Fatal("百分比没有变化，不应滚动比例")
 			}
-			b = a.controlBounds(idQuota)
-			c = a.newCanvas(b)
+			b := a.controlBounds(idQuota)
+			c := a.newCanvas(b)
 			draw := func() []byte { c.drawControl(idQuota, false, false); return previewImage(c).Pix }
 			final := draw()
 			a.motion = m
@@ -176,6 +165,74 @@ func TestVoucherDialogAndAnimation(t *testing.T) {
 }
 
 // 只绘制真实的额度区域和子控件。沿用 Fast 的 GIF 编码器和固定色板策略。
+func (a *desktop) checkVoucherDialog(t *testing.T, dir, name string) {
+	t.Helper()
+	a.vouchers.dialog = true
+	defer func() { a.vouchers.dialog = false }()
+	b := rect{0, 0, dialogWidth, voucherDialogHeight}
+	c := a.newCanvas(b)
+	if c == nil {
+		t.Fatal("未能绘制确认框")
+	}
+	defer c.close()
+	c.box(b, 0, white)
+	for i, part := range voucherParts {
+		c.drawResetPart(i, false, part.id == resetCancel)
+	}
+	s := a.vouchers.ticket()
+	if c.widthOf(s.index, 14, false) > 140 || c.widthOf(s.detail, -12, false) > 356 ||
+		c.widthOf(s.before, 14, false) > 288 || c.widthOf(s.after, 14, false) > 288 ||
+		c.widthOf(s.note, 14, false) > 356 {
+		t.Fatalf("%s 在 %d DPI 下存在截断风险：%+v", name, a.dpi, s)
+	}
+	if dir != "" {
+		a.savePreview(t, dir, "voucher-confirm-"+name, previewImage(c))
+	}
+}
+
+func TestVoucherDialogExtremes(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	token, ok := startGraphics()
+	if !ok {
+		t.Fatal("无法初始化图形组件")
+	}
+	defer stopGraphics.Call(token)
+	dir := os.Getenv("CPA_UI_PREVIEW_DIR")
+	if dir != "" {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, dpi := range []int{96, 120, 144, 168, 192} {
+		a := metricPreviewDesktop(dpi)
+		defer a.freeFonts()
+		for _, name := range []string{"large-quota", "large-spent", "remainder", "readonly", "overflow", "zero"} {
+			s := voucherSample(name == "large-spent" || name == "remainder" || name == "zero")
+			for len(s.Items) < 100 {
+				s.Items = append(s.Items, s.Items[0])
+			}
+			s.Items[99].Amount = 999_999_999_999
+			switch name {
+			case "large-quota":
+				*s.Quota = math.MaxInt64 - s.Items[99].Amount
+			case "large-spent":
+				s.Spent = math.MaxInt64
+			case "remainder":
+				s.Spent = 444_444_444_444
+			case "readonly":
+				s.Eligible = false
+			case "overflow":
+				*s.Quota = math.MaxInt64
+			case "zero":
+				s.Spent = 0
+			}
+			a.vouchers.status, a.vouchers.index = s, 99
+			a.checkVoucherDialog(t, dir, name)
+		}
+	}
+}
+
 func voucherAnimation() *fastGIF {
 	g := &fastGIF{cache: make(map[imgcolor.RGBA]uint8)}
 	for _, pair := range [][2]color{
@@ -329,7 +386,7 @@ func TestVoucherNativeConfirm(t *testing.T) {
 		next, _, _ := closeGetItem.Call(h, voucherNext)
 		use, _, _ := closeGetItem.Call(h, resetUse)
 		summary, _, _ := closeGetItem.Call(h, resetSummary)
-		if use == 0 || next == 0 || summary == 0 || !strings.Contains(readText(summary, 200), "$20.00") {
+		if readText(h, 64) != title || use == 0 || next == 0 || summary == 0 || !strings.Contains(readText(summary, 200), "$20.00") {
 			bad = true
 			endCloseDialog.Call(h, 0)
 			return ret
@@ -338,9 +395,29 @@ func TestVoucherNativeConfirm(t *testing.T) {
 			sendMessage.Call(h, wmCommand, 1, 0)
 			return ret
 		}
-		sendMessage.Call(next, 0xf5, 0, 0)
+		if l == 3 {
+			setFocus.Call(next)
+			sendMessage.Call(h, wmCommand, 1, 0)
+			cancel, _, _ := closeGetItem.Call(h, resetCancel)
+			focus, _, _ := getFocus.Call()
+			if focus != cancel {
+				bad = true
+			}
+		} else {
+			sendMessage.Call(next, 0xf5, 0, 0)
+		}
 		if app.vouchers.index != 1 || !strings.Contains(readText(summary, 200), "$2.50") {
 			bad = true
+		}
+		if l == 3 {
+			prev, _, _ := closeGetItem.Call(h, voucherPrev)
+			setFocus.Call(prev)
+			sendMessage.Call(h, wmCommand, 1, 0)
+			if app.vouchers.index != 0 || !strings.Contains(readText(summary, 200), "$20.00") {
+				bad = true
+			}
+			sendMessage.Call(h, wmClose, 0, 0)
+			return ret
 		}
 		sendMessage.Call(use, 0xf5, 0, 0)
 		if l == 2 {
@@ -348,7 +425,7 @@ func TestVoucherNativeConfirm(t *testing.T) {
 		}
 		return ret
 	})
-	for i := range 3 {
+	for i := range 4 {
 		app.vouchers.setStatus(voucherSample(true), nil)
 		if i == 2 {
 			app.vouchers.status.Spent = 0

@@ -2,6 +2,7 @@ package main
 
 // 绘制时只在像素边界取整。尺寸均为 96 DPI 下的逻辑像素，负字号表示加粗。
 const (
+	dialogWidth   = 408
 	cardRadius    = 18
 	controlRadius = 11
 	badgeRadius   = 8
@@ -43,7 +44,7 @@ const (
 )
 
 type buttonState struct {
-	hot, pressed, disabled bool
+	hot, pressed, disabled, focused bool
 }
 
 func (c *canvas) button(b rect, bg color, style buttonStyle, state buttonState, label, symbol string) {
@@ -82,10 +83,18 @@ func (c *canvas) button(b rect, bg color, style buttonStyle, state buttonState, 
 			line = blue
 		}
 	}
+	// 细描边沿着按钮轮廓显示，避免焦点线横穿胶囊的底部圆角。
+	if state.focused && !state.disabled && style != primaryButton {
+		line = blue
+	}
 	if line == fill {
 		c.box(b, b.h/2, fill)
 	} else {
 		c.frame(b, b.h/2, line, fill)
+	}
+	if state.focused && !state.disabled && style == primaryButton {
+		inner := b.inset(3)
+		c.frame(inner, inner.h/2, white, fill)
 	}
 	size := labelSize
 	if style == primaryButton {
@@ -152,4 +161,14 @@ func (c *canvas) toggle(b rect, on, disabled bool, id int) {
 	}
 	thumb.w = thumb.h
 	c.fillPixels(thumb, thumb.h, white.argb())
+}
+
+func (c *canvas) dialogHeading(label string, width int) {
+	c.text(rect{24, 14, width, 38}, label, -21, ink, left)
+}
+
+type dialogPart struct {
+	id     uintptr
+	bounds rect
+	label  string
 }

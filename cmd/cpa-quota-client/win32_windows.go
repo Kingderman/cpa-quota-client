@@ -157,9 +157,6 @@ func boolParam(on bool) uintptr {
 }
 
 func setEnabled(hwnd uintptr, on bool) { enableWindow.Call(hwnd, boolParam(on)) }
-func popup(reason string) {
-	messageBox.Call(0, uintptr(unsafe.Pointer(wide(reason))), uintptr(unsafe.Pointer(wide(title))), 0x10)
-}
 
 func desktopDPI() int {
 	// 系统 DPI 感知：按主屏缩放布置，跨到不同 DPI 的显示器由 Windows 再缩放。

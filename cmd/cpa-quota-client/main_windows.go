@@ -76,6 +76,7 @@ type desktop struct {
 	showRMB                   bool // 价目表的本次运行显示偏好，不改变原始报价。
 	provider                  quotaclient.PriceProvider
 	hint                      string
+	hintFailed                bool
 
 	cfg                                     quotaclient.Settings
 	remembered, startupKnown, startupBefore bool
@@ -147,12 +148,12 @@ func main() {
 		defer windows.CloseHandle(restart.helper)
 	} else if len(os.Args) != 1 && !follow {
 		// 不回显传入参数；不从命令行读取访问密钥。
-		popup("双击程序可独立运行。跟随模式参数：--follow-chatgpt")
+		popup(usageNotice)
 		return
 	}
 	if restart == nil && updateInProgress() {
 		if !follow {
-			popup("额度助手正在更新，完成后会自动重启。")
+			popup(updatingNotice)
 		}
 		return
 	}
@@ -169,7 +170,7 @@ func main() {
 		return
 	}
 	if err != nil {
-		popup("无法启动额度窗口。请关闭已有实例后重试。")
+		popup(instanceNotice)
 		return
 	}
 	// 关闭检查和创建实例锁之间的很小竞态窗口。
@@ -180,7 +181,7 @@ func main() {
 	dpi := desktopDPI()
 	token, ok := startGraphics()
 	if !ok {
-		popup("无法初始化 Windows 图形组件。")
+		popup(graphicsNotice)
 		return
 	}
 	defer stopGraphics.Call(token)
@@ -188,7 +189,7 @@ func main() {
 	app.compact, app.motionMode = quotaclient.LoadAppearance()
 	defer app.freeFonts()
 	if !app.create() {
-		popup("无法创建额度窗口。")
+		popup(windowNotice)
 		return
 	}
 	app.tray.defaultClose = loadCloseChoice()
@@ -260,7 +261,7 @@ func revealExisting() {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	popup("额度窗口正在启动，请稍后再次双击。")
+	popup(waitNotice)
 }
 
 func windowProc(h uintptr, m uint32, w, l uintptr) uintptr {
@@ -368,10 +369,7 @@ func windowProc(h uintptr, m uint32, w, l uintptr) uintptr {
 			a.sample()
 		}
 	case wmAppReveal:
-		if a.update.startup.prompting {
-			return 0
-		}
-		if !a.tray.asking {
+		if !a.tray.asking && !a.update.startup.prompting && !a.banked.confirming {
 			a.setFollow(false)
 			a.checks[idFollow-idRemember] = false
 		}
@@ -662,7 +660,7 @@ func (a *desktop) changePage(next page, hint string) {
 		a.inspect = nil
 	}
 	a.page = next
-	a.hint = hint
+	a.hint, a.hintFailed = hint, false
 	a.hover = 0
 	if next == settings {
 		a.returnPage = prev
@@ -675,7 +673,7 @@ func (a *desktop) changePage(next page, hint string) {
 		a.startupKnown, a.startupBefore = err == nil, on
 		a.checks = [3]bool{a.remembered, a.following, a.startupKnown && on}
 		if err != nil {
-			a.hint = "暂时无法读取 Windows 登录自启设置。"
+			a.hint, a.hintFailed = "暂时无法读取 Windows 登录自启设置。", true
 		}
 	} else if prev == settings {
 		setText(a.handles[idKey], "")
@@ -757,8 +755,15 @@ func (a *desktop) apply() {
 }
 
 func (a *desktop) note(text string) {
-	a.hint = text
+	a.hint, a.hintFailed = text, true
 	invalidate(a.hwnd)
+}
+
+func (a *desktop) hintColor() color {
+	if a.hintFailed {
+		return red
+	}
+	return body
 }
 
 func (a *desktop) cancelRequests() {
